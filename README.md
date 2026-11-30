@@ -1,5 +1,9 @@
 # layers-json
 
+> **Deprecated.** This repository is archived and frozen at 0.4.2. Development continues
+> in `layers-json-next` (0.5), which keeps every 0.4.2 command and adds the Ossie model,
+> GDAL-only DuckDB export and an MCP server.
+
 Even a very capable LLM needs to understand the database it is querying. A column
 called `STATUS` and a value of `3` tell it very little. Does that mean an active
 well, an abandoned pipeline, or something else? Without the metadata that explains
