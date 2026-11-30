@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "layers-json"
-version = "0.5.1.dev0"
+version = "0.5.1"
 description = "Publish ArcGIS metadata catalogs, knowledge bundles, and spatial database exports."
 license = "Apache-2.0"
 readme = "README.md"
