@@ -46,7 +46,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import islice
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from layers_json import catalog, overlay
@@ -120,8 +120,16 @@ def _resolve_workspace(conn: str, aprx_dir: Path) -> Path | None:
     match = re.search(r"DATABASE=([^;]+)", conn)
     if not match:
         return None
-    raw = match.group(1).strip().replace("\\", "/")
-    path = Path(raw)
+    raw = match.group(1).strip()
+    win = PureWindowsPath(raw)
+    if win.drive and os.name != "nt":
+        # A drive path from the Pro VM (Parallels maps Z: to the Mac home): find the
+        # same path under the project's own folders, or leave it to fail to open.
+        rest = Path(*win.parts[1:])
+        here = aprx_dir.resolve()
+        found = (p / rest for p in (here, *here.parents) if (p / rest).exists())
+        return next(found, Path(win.as_posix()))
+    path = Path(raw.replace("\\", "/"))
     return path if path.is_absolute() else (aprx_dir / path).resolve()
 
 

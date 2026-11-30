@@ -459,6 +459,15 @@ def test_the_tiny_model_is_valid_and_round_trips() -> None:
     assert view == tiny()
 
 
+def test_layers_json_leaves_out_a_valid_time_on_a_field_it_does_not_carry() -> None:
+    # An overlay computed field (CAST(text AS DATE)) is in the model, not in Layers.json.
+    model = tiny_model()
+    t0 = next(f for f in _ds(model, "A")["fields"] if f["name"] == "t0")
+    ossie._set_ext(t0, ossie.ARCGIS, view=False)
+    assert ossie.validate(model) == []
+    assert "temporal" not in ossie.model_to_layers(model)["layers"][0]
+
+
 @pytest.mark.parametrize("case", NEGATIVE)
 def test_negative(case) -> None:
     where, mutate = NEGATIVE[case]

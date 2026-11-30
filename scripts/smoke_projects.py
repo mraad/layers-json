@@ -3,10 +3,10 @@
 
     uv run python scripts/smoke_projects.py [--projects DIR] [--out smoke-out] [NAME ...]
 
-For NorthSea and PODS_FirstPipe_2026 (by default) it runs every command as an agent
+For NorthSea, ERGIS, Naperville, Ohio and PODS_FirstPipe_2026 (by default) it runs every command as an agent
 would, in separate processes, writes everything under ``--out``, and records what it
 found in ``--out/report.json``. Nothing in a project folder is written. The upstream
-layers-json (``LAYERS_JSON_UPSTREAM``, default ``../layers-json/.venv/bin/layers-json``)
+layers-json (``LAYERS_JSON_UPSTREAM``, default ``../layers-json-0.4.2/.venv/bin/layers-json``)
 is the byte reference for Layers.json; Ossie's own validator (``OSSIE_HOME``, default
 ``../ossie``) checks the models against the extended schema.
 """
@@ -29,17 +29,24 @@ from layers_json.layers import Layers
 HERE = Path(__file__).resolve().parent.parent
 BIN = Path(sys.executable).parent
 UPSTREAM = Path(
-    os.environ.get("LAYERS_JSON_UPSTREAM", HERE.parent / "layers-json/.venv/bin/layers-json")
+    os.environ.get("LAYERS_JSON_UPSTREAM", HERE.parent / "layers-json-0.4.2/.venv/bin/layers-json")
 )
 OSSIE_HOME = Path(os.environ.get("OSSIE_HOME", HERE.parent / "ossie"))
 PROJECTS = {
     # name: (database, the overlay layer a reviewer verifies, search query -> expected first hit)
     "NorthSea": ("NorthSea.ddb", "Wells", ("oil wells", "Wells")),
+    "ERGIS": ("ergis.ddb", "Competitor Leases", ("competitor leases", "Competitor Leases")),
+    "Naperville": ("naperville.ddb", "MainBreaks", ("main breaks", "MainBreaks")),
+    "Ohio": ("Ohio.duckdb", "Adams_Crashes", ("crashes", "Adams_Crashes")),
     "PODS_FirstPipe_2026": ("PODS_FirstPipe_2026.duckdb", "VALVE", ("valve", "VALVE")),
 }
 # What PROJECTS.md found by hand, which `suggest` should find from the data.
 EXPECTED = {
     "NorthSea": [("valid_time", ["layers", "Wells", "valid_time"], {"start": "entry_date", "end": "completion_date"})],
+    "ERGIS": [("field", ["layers", "Company Leases", "fields"], {"name": "effective_date_as_date"}),
+              ("period", ["layers", "Competitor Leases", "periods", "effective_date..expiration_date_current"], None)],
+    "Naperville": [("unique_key", ["layers", "Flow_Valve", "unique_keys"], None)],
+    "Ohio": [("unique_key", ["layers", "Adams_Streets", "unique_keys"], None)],
     # PODS records are valid from from_date to to_date (the PODS model's own convention)
     "PODS_FirstPipe_2026": [("valid_time", ["layers", "VALVE", "valid_time"], {"start": "from_date", "end": "to_date"})],
 }  # fmt: skip
@@ -136,6 +143,8 @@ def recorded_facts(ddb: Path, model: dict) -> dict:
 def smoke(name: str, root: Path, out: Path) -> dict:
     ddb_name, reviewed, (query, expected_hit) = PROJECTS[name]
     project = root / name
+    if not (project / f"{name}.aprx").exists():  # Naperville/Naperville/Naperville.aprx
+        project /= name
     aprx, ddb = project / f"{name}.aprx", project / ddb_name
     overlay = HERE / "examples" / name.lower() / "layers.overlay.json"
     work = out / name

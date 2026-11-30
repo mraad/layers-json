@@ -861,3 +861,19 @@ def test_build_layers_skips_a_gdb_it_cannot_open(ogr, tmp_path: Path, capsys) ->
 
     assert layers == []
     assert "cannot open" in capsys.readouterr().err
+
+
+def test_resolve_workspace_finds_a_vm_drive_path_under_the_project_parents(
+    tmp_path: Path,
+) -> None:
+    # Pro on a VM saved Z:\GWorkspace\Ohio\OhioTGN.gdb; on the Mac, Z: is a parent folder.
+    gdb = tmp_path / "GWorkspace/Ohio/OhioTGN.gdb"
+    gdb.mkdir(parents=True)
+    project = tmp_path / "Documents/ArcGIS/Projects/Ohio"
+    project.mkdir(parents=True)
+    conn = r"DATABASE=Z:\GWorkspace\Ohio\OhioTGN.gdb"
+    assert script._resolve_workspace(conn, project) == gdb.resolve()
+    # Not found: the drive path is kept (and fails to open), never glued onto the project.
+    missing = script._resolve_workspace(r"DATABASE=Z:\Elsewhere\X.gdb", project)
+    assert missing == Path("Z:/Elsewhere/X.gdb")
+    assert script._resolve_workspace(r"DATABASE=.\Local.gdb", project) == project / "Local.gdb"

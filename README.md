@@ -206,7 +206,7 @@ relationships (with their match rates) from the data, into
 moves the entries they accept. An overlay `datasets` entry (a table in the database
 but on no map) can declare its grid index, e.g.
 `"spatial_index": {"type": "h3", "field": "h3", "resolution": 9}`.
-`examples/*/layers.overlay.json` are worked overlays for NorthSea and PODS;
+`examples/*/layers.overlay.json` are worked overlays for NorthSea, ERGIS, Naperville, Ohio and PODS;
 `scripts/smoke_projects.py` checks what the commands find in them.
 
 ## For agents

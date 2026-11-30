@@ -326,7 +326,9 @@ def model_to_layers(model: dict) -> dict:
             "hints": _hints(ai),
             "uri": arcgis.get("uri", ""),
         }
-        if "valid_time" in ds:
+        # Layers.json has no expressions: a valid time on a computed field stays in the model
+        names = {c["name"] for c in lay["columns"]}
+        if "valid_time" in ds and set(ds["valid_time"].values()) <= names:
             lay["temporal"] = ds["valid_time"]
         layers.append(lay)
     return {"layers": layers}

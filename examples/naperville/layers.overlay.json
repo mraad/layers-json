@@ -1,0 +1,9 @@
+{
+  "layers": {
+    "MainBreaks": {
+      "valid_time": {
+        "instant": "REPORTDATE"
+      }
+    }
+  }
+}

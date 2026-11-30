@@ -74,8 +74,8 @@ uv run ruff format --check .
 uv build
 ```
 
-`uv run --extra mcp python scripts/smoke_projects.py` runs every command on NorthSea
-and PODS_FirstPipe_2026 (read-only; output in `smoke-out/`; needs the
+`uv run --extra mcp python scripts/smoke_projects.py` runs every command on NorthSea,
+ERGIS, Naperville, Ohio and PODS_FirstPipe_2026 (read-only; output in `smoke-out/`; needs the
 `mcp` extra). `docs/overview.html` explains the pipeline and the skip and prune rules. `tests/conftest.py` loads
 pyarrow before GDAL: the other order breaks DuckDB Arrow scans in one process.
 
