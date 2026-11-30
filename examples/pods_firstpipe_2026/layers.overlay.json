@@ -1,0 +1,21 @@
+{
+  "layers": {
+    "VALVE": {
+      "valid_time": {
+        "start": "from_date",
+        "end": "to_date"
+      },
+      "unique_keys": [
+        [
+          "valve_identifier"
+        ]
+      ]
+    },
+    "PIPE SEGMENT": {
+      "valid_time": {
+        "start": "from_date",
+        "end": "to_date"
+      }
+    }
+  }
+}

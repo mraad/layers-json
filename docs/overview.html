@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>layers-json overview</title>
+<style>
+  :root { --fg: #1b1f24; --muted: #57606a; --line: #d0d7de; --code: #f3f4f6; --bg: #fff; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 16px; color: var(--fg); background: var(--bg); }
+  h1, h2, h3 { line-height: 1.2; }
+  h2 { margin-top: 2.4rem; border-bottom: 1px solid var(--line); padding-bottom: .2rem; }
+  h3 { margin-top: 1.6rem; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 14px; background: var(--code); }
+  code { padding: 0 .25em; }
+  pre { padding: .8rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; margin: .8rem 0; }
+  th, td { border: 1px solid var(--line); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  .wrap { overflow-x: auto; }
+  figure { margin: 1.5rem 0; }
+  figure svg { width: 100%; max-width: 640px; height: auto; display: block; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: .3rem; }
+  .note { border-left: 4px solid #9a6700; padding: .3rem .8rem; background: #fff8c5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6edf3; --muted: #9da7b3; --line: #30363d; --code: #161b22; --bg: #0d1117; }
+    a { color: #4493f8; }
+    .note { background: #2d2400; }
+    figure svg { background: #f6f8fa; border-radius: 6px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>layers-json</h1>
+<p>layers-json reads an ArcGIS Pro project. It writes the meaning of the data to files. A text-to-SQL assistant or a person can read these files without ArcGIS Pro.</p>
+<p>The ArcGIS Pro project file (<code>.aprx</code>) is the source of truth. Each output file comes from the project. Do not edit an output file. Change the project, then run the command again.</p>
+
+<h2>Contents</h2>
+<ol>
+  <li><a href="#terms">Terms</a></li>
+  <li><a href="#problem">Problem</a></li>
+  <li><a href="#flow">Data flow: one pipeline</a></li>
+  <li><a href="#rules">Field rules: skip and prune</a></li>
+  <li><a href="#outputs">Outputs</a></li>
+  <li><a href="#arch">Architecture</a></li>
+  <li><a href="#tech">Technical rules</a></li>
+  <li><a href="#use">Basic use</a></li>
+  <li><a href="#northsea">Example: NorthSea</a></li>
+  <li><a href="#pods">Example: PODS_FirstPipe_2026</a></li>
+  <li><a href="#smoke">Smoke test</a></li>
+  <li><a href="#limits">Limits</a></li>
+</ol>
+
+<h2 id="terms">1. Terms</h2>
+<p>This document uses each term with one meaning only.</p>
+<table>
+  <tr><th>Term</th><th>Meaning</th></tr>
+  <tr><td>Project</td><td>The ArcGIS Pro project file (<code>.aprx</code>). It holds the maps and the layer configuration (CIM).</td></tr>
+  <tr><td>Data source</td><td>A File Geodatabase (<code>.gdb</code>) or a PostgreSQL table. A layer points to a data source.</td></tr>
+  <tr><td>Layer</td><td>A map layer or a standalone table in the project.</td></tr>
+  <tr><td>Field</td><td>An attribute of a layer, as the data source defines it.</td></tr>
+  <tr><td>Column</td><td>A field that the reader keeps. Columns go into the model.</td></tr>
+  <tr><td>Skip</td><td>The reader does not read a field. A skipped field is not in any output.</td></tr>
+  <tr><td>Prune</td><td>A view does not show a column that has no sampled value. The model keeps the column.</td></tr>
+  <tr><td>Model</td><td>The Apache Ossie semantic model (<code>NAME.ossie.json</code>). It holds all columns and facts.</td></tr>
+  <tr><td>View</td><td>An output made from the model: <code>Layers.json</code> or the OKF pages.</td></tr>
+  <tr><td>Bundle</td><td>The OKF folder: the pages, the index, the log, the model, and the agent skill.</td></tr>
+  <tr><td>Overlay</td><td>A file that a person writes (<code>layers.overlay.json</code>). It adds facts that the project does not hold.</td></tr>
+</table>
+
+<h2 id="problem">2. Problem</h2>
+<p>A language model reads a database column named <code>STATUS</code>. The column holds the value <code>3</code>. The model cannot know what <code>3</code> means.</p>
+<p>The project already holds this knowledge. It stores layer aliases, field aliases, domains, subtypes, and descriptions. This knowledge stays inside ArcGIS Pro.</p>
+<p>layers-json moves this knowledge into open files.</p>
+
+<figure>
+<svg id="f1" viewBox="0 0 640 260" role="img" aria-labelledby="f1t">
+  <title id="f1t">A raw column compared with a described column</title>
+  <style>
+    #f1 .b { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+    #f1 .g { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    #f1 .t { font: 14px ui-monospace, Menlo, monospace; fill: #1b1f24; }
+    #f1 .h { font: bold 15px system-ui, sans-serif; fill: #1b1f24; }
+    #f1 .a { stroke: #57606a; stroke-width: 2; fill: none; marker-end: url(#ah); }
+  </style>
+  <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+  <rect class="b" x="10" y="20" width="250" height="220" rx="8"/>
+  <text class="h" x="26" y="48">Without metadata</text>
+  <text class="t" x="26" y="86">table: wells</text>
+  <text class="t" x="26" y="112">column: STATUS</text>
+  <text class="t" x="26" y="138">value: 3</text>
+  <text class="t" x="26" y="180">Meaning: unknown</text>
+  <line class="a" x1="270" y1="130" x2="360" y2="130"/>
+  <rect class="g" x="370" y="20" width="260" height="220" rx="8"/>
+  <text class="h" x="386" y="48">With layers-json</text>
+  <text class="t" x="386" y="86">layer: Wells</text>
+  <text class="t" x="386" y="112">alias: Well status</text>
+  <text class="t" x="386" y="138">domain: 3 = Abandoned</text>
+  <text class="t" x="386" y="164">samples: 1, 2, 3</text>
+  <text class="t" x="386" y="190">hint: STATUS = 3</text>
+  <text class="t" x="386" y="224">Meaning: known</text>
+</svg>
+<figcaption>Figure 1. The same column, before and after metadata. The values in the right box are an illustration.</figcaption>
+</figure>
+
+<h2 id="flow">3. Data flow: one pipeline</h2>
+<p><code>layers-json</code> and <code>layers-okf</code> use the same pipeline. The pipeline has four stages.</p>
+<ol>
+  <li><b>Read.</b> <code>layers_from_aprx.build_layers</code> reads the project. It reads the CIM layer configuration. It opens each data source once with GDAL. It applies the skip rules (section 4). It samples the values of each column.</li>
+  <li><b>Build the model.</b> <code>ossie.build_model</code> changes the columns into an Ossie model. It adds the DuckDB facts when you give <code>--ddb</code>. It adds the overlay when you give <code>--overlay</code>.</li>
+  <li><b>Mark.</b> The model marks each column that has no sampled value with <code>ARCGIS {"view": false, "sampled": false}</code>. The model keeps the column.</li>
+  <li><b>Write the views.</b> <code>ossie.model_to_layers</code> writes <code>Layers.json</code>. <code>okf_from_aprx.render</code> writes the OKF pages. Both views prune the marked columns. The bundle also holds the full model.</li>
+</ol>
+<p>Layer aliases and hidden fields come from the map. Domains, subtypes, and field descriptions come from the data source.</p>
+
+<figure>
+<svg id="f2" viewBox="0 0 640 340" role="img" aria-labelledby="f2t">
+  <title id="f2t">One pipeline from the project to two views</title>
+  <style>
+    #f2 .n { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    #f2 .r { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    #f2 .o { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; }
+    #f2 .x { fill: #fbefff; stroke: #8250df; stroke-width: 1.5; stroke-dasharray: 5 3; }
+    #f2 .t { font: 13px system-ui, sans-serif; fill: #1b1f24; }
+    #f2 .m { font: 12px ui-monospace, Menlo, monospace; fill: #1b1f24; }
+    #f2 .h { font: bold 13px system-ui, sans-serif; fill: #57606a; }
+    #f2 .a { stroke: #57606a; stroke-width: 2; fill: none; marker-end: url(#ah2); }
+    #f2 .d { stroke: #8250df; stroke-width: 1.5; fill: none; stroke-dasharray: 5 3; marker-end: url(#ah2p); }
+  </style>
+  <defs>
+    <marker id="ah2" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+    <marker id="ah2p" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker>
+  </defs>
+  <text class="h" x="10" y="20">Inputs</text>
+  <text class="h" x="168" y="20">Read</text>
+  <text class="h" x="318" y="20">Model</text>
+  <text class="h" x="478" y="20">Views</text>
+  <rect class="n" x="10" y="40" width="130" height="56" rx="6"/>
+  <text class="t" x="20" y="63">Project</text>
+  <text class="m" x="20" y="83">.aprx (CIM)</text>
+  <rect class="n" x="10" y="120" width="130" height="56" rx="6"/>
+  <text class="t" x="20" y="143">Data sources</text>
+  <text class="m" x="20" y="163">.gdb, PostgreSQL</text>
+  <rect class="x" x="10" y="220" width="130" height="44" rx="6"/>
+  <text class="m" x="20" y="247">--ddb (facts)</text>
+  <rect class="x" x="10" y="278" width="130" height="44" rx="6"/>
+  <text class="m" x="20" y="305">--overlay</text>
+  <line class="a" x1="142" y1="70" x2="166" y2="100"/>
+  <line class="a" x1="142" y1="148" x2="166" y2="120"/>
+  <rect class="r" x="168" y="80" width="130" height="60" rx="6"/>
+  <text class="m" x="178" y="104">build_layers</text>
+  <text class="t" x="178" y="124">skip + sample</text>
+  <line class="a" x1="300" y1="110" x2="316" y2="110"/>
+  <line class="d" x1="142" y1="242" x2="316" y2="140"/>
+  <line class="d" x1="142" y1="300" x2="316" y2="150"/>
+  <rect class="r" x="318" y="70" width="140" height="100" rx="6"/>
+  <text class="m" x="328" y="94">build_model</text>
+  <text class="t" x="328" y="116">all columns</text>
+  <text class="t" x="328" y="136">marks empty ones:</text>
+  <text class="m" x="328" y="156">sampled: false</text>
+  <line class="a" x1="460" y1="90" x2="476" y2="60"/>
+  <line class="a" x1="460" y1="120" x2="476" y2="140"/>
+  <line class="a" x1="460" y1="150" x2="476" y2="220"/>
+  <rect class="o" x="478" y="34" width="152" height="56" rx="6"/>
+  <text class="m" x="488" y="57">Layers.json</text>
+  <text class="t" x="488" y="77">model_to_layers</text>
+  <rect class="o" x="478" y="112" width="152" height="56" rx="6"/>
+  <text class="m" x="488" y="135">datasets/*.md</text>
+  <text class="t" x="488" y="155">pages_view + render</text>
+  <rect class="o" x="478" y="192" width="152" height="56" rx="6"/>
+  <text class="m" x="488" y="215">NAME.ossie.json</text>
+  <text class="t" x="488" y="235">full model, no prune</text>
+  <text class="t" x="478" y="282">Pruned: the 2 views.</text>
+  <text class="t" x="478" y="302">Full: the model.</text>
+</svg>
+<figcaption>Figure 2. The project and its data sources go into one reader. The reader feeds one model. The model writes two pruned views and keeps a full copy. Dashed boxes are optional inputs.</figcaption>
+</figure>
+
+<p class="note">Before this change, <code>layers-json</code> pruned columns inside the reader. <code>layers-okf</code> did not prune its pages. Now one rule prunes both views. The <code>prune</code> argument of <code>build_layers</code> is removed.</p>
+
+<h2 id="rules">4. Field rules: skip and prune</h2>
+<p>Two different rules remove fields. The <b>skip</b> rule works in the reader. The <b>prune</b> rule works in the views.</p>
+
+<figure>
+<svg id="f3" viewBox="0 0 640 400" role="img" aria-labelledby="f3t">
+  <title id="f3t">The order of the skip and prune rules for one field</title>
+  <style>
+    #f3 .s { fill: #ffebe9; stroke: #cf222e; stroke-width: 1.5; }
+    #f3 .k { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+    #f3 .g { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    #f3 .o { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; }
+    #f3 .t { font: 13px system-ui, sans-serif; fill: #1b1f24; }
+    #f3 .m { font: 12px ui-monospace, Menlo, monospace; fill: #1b1f24; }
+    #f3 .h { font: bold 13px system-ui, sans-serif; fill: #57606a; }
+    #f3 .a { stroke: #57606a; stroke-width: 2; fill: none; marker-end: url(#ah3); }
+    #f3 .y { font: bold 12px system-ui, sans-serif; fill: #cf222e; }
+    #f3 .n { font: bold 12px system-ui, sans-serif; fill: #1a7f37; }
+  </style>
+  <defs><marker id="ah3" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+  <text class="h" x="10" y="18">Skip (reader: describe_columns)</text>
+  <text class="h" x="400" y="18">Result</text>
+  <rect class="k" x="10" y="30" width="260" height="40" rx="5"/>
+  <text class="t" x="22" y="55">1. Is the field hidden in the map layer?</text>
+  <rect class="k" x="10" y="90" width="260" height="40" rx="5"/>
+  <text class="t" x="22" y="115">2. Is the type in exclude_types?</text>
+  <rect class="k" x="10" y="150" width="260" height="40" rx="5"/>
+  <text class="t" x="22" y="175">3. Is the name in exclude_names?</text>
+  <rect class="k" x="10" y="210" width="260" height="40" rx="5"/>
+  <text class="t" x="22" y="235">4. Is it a GDB system field?</text>
+  <line class="a" x1="140" y1="72" x2="140" y2="88"/><text class="n" x="146" y="84">no</text>
+  <line class="a" x1="140" y1="132" x2="140" y2="148"/><text class="n" x="146" y="144">no</text>
+  <line class="a" x1="140" y1="192" x2="140" y2="208"/><text class="n" x="146" y="204">no</text>
+  <line class="a" x1="272" y1="50" x2="398" y2="110"/>
+  <line class="a" x1="272" y1="110" x2="398" y2="115"/>
+  <line class="a" x1="272" y1="170" x2="398" y2="122"/>
+  <line class="a" x1="272" y1="230" x2="398" y2="128"/>
+  <text class="y" x="300" y="70">yes</text>
+  <rect class="s" x="400" y="90" width="230" height="56" rx="6"/>
+  <text class="t" x="412" y="113">Skipped</text>
+  <text class="t" x="412" y="133">Not in any output</text>
+  <line class="a" x1="140" y1="252" x2="140" y2="278"/><text class="n" x="146" y="270">no</text>
+  <text class="h" x="180" y="270">Prune (views)</text>
+  <rect class="g" x="10" y="280" width="260" height="44" rx="5"/>
+  <text class="t" x="22" y="300">5. Column. Sample its values.</text>
+  <text class="t" x="22" y="316">Does it have one or more values?</text>
+  <line class="a" x1="272" y1="295" x2="398" y2="225"/><text class="n" x="300" y="262">yes</text>
+  <line class="a" x1="272" y1="312" x2="398" y2="340"/><text class="y" x="300" y="342">no</text>
+  <rect class="o" x="400" y="190" width="230" height="64" rx="6"/>
+  <text class="t" x="412" y="212">In the model</text>
+  <text class="t" x="412" y="230">In Layers.json</text>
+  <text class="t" x="412" y="248">In the OKF pages</text>
+  <rect class="k" x="400" y="306" width="230" height="74" rx="6"/>
+  <text class="t" x="412" y="328">In the model only</text>
+  <text class="m" x="412" y="348">view: false</text>
+  <text class="m" x="412" y="366">sampled: false</text>
+</svg>
+<figcaption>Figure 3. Each field goes through four skip tests in the reader. A field that passes becomes a column. A column with no sampled value stays in the model only.</figcaption>
+</figure>
+
+<h3>4.1 Skip rules</h3>
+<p>The reader skips a field when one of these tests is true. The tests are in <code>layers_from_aprx.describe_columns</code>. The lists are in <code>catalog.CatalogBuilder</code>. The Pro toolbox (<code>Layers.pyt</code>) uses the same lists.</p>
+<table>
+  <tr><th>Test</th><th>Source</th><th>Values</th></tr>
+  <tr><td>1. Hidden field</td><td>CIM <code>featureTable.fieldDescriptions</code> with <code>visible: false</code></td><td>Each field that the map layer hides</td></tr>
+  <tr><td>2. Excluded type</td><td><code>exclude_types</code></td><td><code>oid</code>, <code>guid</code>, <code>geometry</code>, <code>blob</code>, <code>raster</code>, <code>xml</code></td></tr>
+  <tr><td>3. Excluded name</td><td><code>exclude_names</code> (not case-sensitive)</td><td>Shape: <code>shape</code>, <code>shape_length</code>, <code>shape_area</code>, <code>shape__length</code>, <code>shape__area</code>, <code>st_area(shape)</code>, <code>st_perimeter(shape)</code>.<br>Editor tracking: <code>createdby</code>, <code>createddate</code>, <code>editedby</code>, <code>editeddate</code>, <code>modifiedby</code>, <code>modifieddate</code>, <code>created_by</code>, <code>created_date</code>, <code>created_user</code>, <code>edited_by</code>, <code>edited_date</code>, <code>last_edited_user</code>, <code>last_edited_date</code>, <code>modified_by</code>, <code>modified_date</code>.<br>Coordinates: <code>lon</code>, <code>lat</code>, <code>longitude</code>, <code>latitude</code>, <code>point_x</code>, <code>point_y</code>.</td></tr>
+  <tr><td>4. System field</td><td><code>GDB_Items</code> definition of the feature class</td><td>The fields that the geodatabase manages</td></tr>
+</table>
+<p>The type <code>GlobalID</code> is not in <code>exclude_types</code>. Thus the reader keeps <code>globalid</code>. The type <code>oid</code> is in <code>exclude_types</code>. Thus the reader skips the object ID field as a column. The model adds the object ID field again as the primary key.</p>
+
+<h3>4.2 Sampling</h3>
+<ul>
+  <li>The reader reads the first <code>--max-records</code> rows (default 500,000).</li>
+  <li>The reader continues to read for each column that has no value yet. It stops when each column has a value or when the rows end.</li>
+  <li>The reader applies the layer's definition query. If GDAL rejects the query, the reader writes a warning and samples all rows.</li>
+  <li>Coded domain values and subtype values count as values. A column with a domain is not pruned.</li>
+  <li>The reader does not read geometry during sampling.</li>
+</ul>
+
+<h3>4.3 Prune rule</h3>
+<p>A column is pruned when it has no value in the whole layer. A layer is pruned when all its columns are pruned. The model marks a pruned column or layer with <code>ARCGIS {"view": false, "sampled": false}</code>. The helper <code>ossie._sampled</code> reads this mark.</p>
+
+<h3>4.4 What each output shows</h3>
+<p>The flag <code>view: false</code> has four causes. Only one cause is pruning. The OKF pages remove only the pruned items. Thus an agent can see the primary key and the overlay fields on the pages.</p>
+<div class="wrap">
+<table>
+  <tr><th>Item</th><th>Mark in the model</th><th><code>Layers.json</code></th><th>OKF page</th><th><code>NAME.ossie.json</code></th></tr>
+  <tr><td>Column with sampled values</td><td>none</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Column with no sampled value</td><td><code>view: false</code>, <code>sampled: false</code></td><td>no</td><td>no</td><td>yes</td></tr>
+  <tr><td>Geometry</td><td>none</td><td>as <code>stype</code></td><td>yes</td><td>yes</td></tr>
+  <tr><td>Primary key (object ID)</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Overlay computed field</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Overlay dataset (not on the map)</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Layer with no sampled column</td><td><code>view: false</code>, <code>sampled: false</code></td><td>no</td><td>no</td><td>yes</td></tr>
+  <tr><td>Skipped field</td><td>not in the model</td><td>no</td><td>no</td><td>no</td></tr>
+</table>
+</div>
+
+<h3>4.5 Rules in other adapters</h3>
+<p>The DuckDB exporters and the hide/update tool have their own scope rules. This change does not touch them.</p>
+<ul>
+  <li><code>layers-duckdb</code> and <code>layers-duckdb-gdal</code> skip <code>SKIP_FIELDS</code> (<code>duckdb_export.py</code>) and the names in <code>--skip-fields</code>. They keep all other attributes.</li>
+  <li><code>DuckDBToolbox.pyt</code> skips hidden fields and system fields of the active map.</li>
+  <li><code>hide_update.build_schema</code> hides area, length, GlobalID, blob, GUID, raster, and XML fields in a copy of the project.</li>
+</ul>
+
+<h2 id="outputs">5. Outputs</h2>
+<div class="wrap">
+<table>
+  <tr><th>Output</th><th>Command</th><th>Content</th></tr>
+  <tr><td><code>Layers.json</code></td><td><code>layers-json</code></td><td>A <code>layers</code> array. Each layer has a name, table name, alias, geometry type, display field, subtype, columns, hints, and source URI. Each column has a name, alias, type, ranges, coded values, sampled values, and query hints. An overlay valid time adds <code>temporal</code>. This file is the view <code>model_to_layers(model)</code>.</td></tr>
+  <tr><td>Ossie model</td><td><code>layers-ossie</code></td><td>An <a href="https://github.com/apache/ossie">Apache Ossie</a> semantic model with the geo profile <code>0.1.0</code>. It holds all columns, valid time, units, keys, relationships, and the DuckDB facts.</td></tr>
+  <tr><td>OKF bundle</td><td><code>layers-okf</code></td><td><code>index.md</code>, one <code>datasets/&lt;Table&gt;.md</code> page for each layer, <code>log.md</code>, <code>NAME.ossie.json</code>, and <code>references/skills/layers-json/SKILL.md</code>. The pages prune the same columns as <code>Layers.json</code>.</td></tr>
+  <tr><td>DuckDB file</td><td><code>layers-duckdb</code>, <code>layers-duckdb-gdal</code></td><td>The rows and geometry of the project. The file also holds the facts about each table (<code>_layer_facts</code>).</td></tr>
+  <tr><td>Updated project</td><td><code>layers-hide-update</code></td><td>A new <code>.updated.aprx</code> file with hidden fields and new aliases. The original file does not change.</td></tr>
+</table>
+</div>
+<p>A catalog describes data. It does not copy rows. The exporters and the bulk loaders (<code>scripts/fgdb_to_*.sh</code>) create the databases. They write DuckDB, PostGIS, or Oracle Spatial.</p>
+
+<h3>5.1 Page trust fields</h3>
+<p>Each page holds a <code>definition_sha256</code>. The hash covers the full dataset in the model, including pruned columns. A person can add <code>verified</code>, <code>status</code>, and <code>stale_after</code> to a page.</p>
+<ul>
+  <li>When the hash does not change, the next run keeps these fields.</li>
+  <li>When the hash changes, the next run removes <code>verified</code>. It writes an entry in <code>log.md</code>.</li>
+  <li>The run always keeps <code>status</code>.</li>
+</ul>
+<p class="note">The new mark <code>sampled: false</code> changes the hash of each layer that has pruned columns. The first run after this change removes <code>verified</code> from those pages one time.</p>
+
+<h2 id="arch">6. Architecture</h2>
+<p>Shared modules hold the rules. Adapters hold the ArcGIS-specific code. Shared modules do not import ArcPy.</p>
+
+<figure>
+<svg id="f4" viewBox="0 0 640 340" role="img" aria-labelledby="f4t">
+  <title id="f4t">Adapters, shared modules, and the model</title>
+  <style>
+    #f4 .ad { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    #f4 .sh { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    #f4 .ex { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; }
+    #f4 .m { font: 13px ui-monospace, Menlo, monospace; fill: #1b1f24; }
+    #f4 .t { font: 13px system-ui, sans-serif; fill: #1b1f24; }
+    #f4 .h { font: bold 13px system-ui, sans-serif; fill: #57606a; }
+    #f4 .a { stroke: #57606a; stroke-width: 1.8; fill: none; marker-end: url(#ah4); }
+  </style>
+  <defs><marker id="ah4" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+  <text class="h" x="10" y="18">Readers and adapters</text>
+  <text class="h" x="250" y="18">Shared modules</text>
+  <text class="h" x="480" y="18">Model and views</text>
+
+  <rect class="ad" x="10" y="30" width="200" height="44" rx="5"/>
+  <text class="m" x="22" y="50">layers_from_aprx.py</text><text class="t" x="22" y="66">CIM + GDAL reader</text>
+  <rect class="ad" x="10" y="84" width="200" height="44" rx="5"/>
+  <text class="m" x="22" y="104">Layers.pyt</text><text class="t" x="22" y="120">ArcPy reader + UI</text>
+  <rect class="ad" x="10" y="150" width="200" height="44" rx="5"/>
+  <text class="m" x="22" y="170">DuckDBToolbox.pyt</text><text class="t" x="22" y="186">Pro export</text>
+  <rect class="ad" x="10" y="204" width="200" height="44" rx="5"/>
+  <text class="m" x="22" y="224">aprx_to_duckdb*.py</text><text class="t" x="22" y="240">full-project export</text>
+  <rect class="ad" x="10" y="270" width="200" height="44" rx="5"/>
+  <text class="m" x="22" y="290">hide_update_aprx.py</text><text class="t" x="22" y="306">Pro-free field edit</text>
+
+  <rect class="sh" x="250" y="40" width="200" height="74" rx="5"/>
+  <text class="m" x="262" y="62">catalog.py</text><text class="t" x="262" y="80">models, skip lists,</text><text class="t" x="262" y="96">hints, JSON writer,</text><text class="t" x="262" y="110">XML guard</text>
+  <rect class="sh" x="250" y="170" width="200" height="60" rx="5"/>
+  <text class="m" x="262" y="192">duckdb_export.py</text><text class="t" x="262" y="210">Arrow types, batches,</text><text class="t" x="262" y="224">indexes, table facts</text>
+  <rect class="sh" x="250" y="270" width="200" height="44" rx="5"/>
+  <text class="m" x="262" y="290">hide_update.py</text><text class="t" x="262" y="306">field rules</text>
+
+  <rect class="ex" x="480" y="30" width="150" height="44" rx="5"/>
+  <text class="m" x="492" y="50">ossie.py</text><text class="t" x="492" y="66">model, Layers.json</text>
+  <rect class="ex" x="480" y="84" width="150" height="44" rx="5"/>
+  <text class="m" x="492" y="104">okf_from_aprx.py</text><text class="t" x="492" y="120">pages</text>
+  <rect class="ex" x="480" y="138" width="150" height="44" rx="5"/>
+  <text class="m" x="492" y="158">overlay.py</text><text class="t" x="492" y="174">authored additions</text>
+  <rect class="ex" x="480" y="192" width="150" height="44" rx="5"/>
+  <text class="m" x="492" y="212">search.py</text><text class="t" x="492" y="228">layer lookup</text>
+  <rect class="ex" x="480" y="246" width="150" height="44" rx="5"/>
+  <text class="m" x="492" y="266">mcp_server.py</text><text class="t" x="492" y="282">MCP stdio server</text>
+
+  <line class="a" x1="212" y1="52" x2="248" y2="70"/>
+  <line class="a" x1="212" y1="106" x2="248" y2="90"/>
+  <line class="a" x1="212" y1="172" x2="248" y2="195"/>
+  <line class="a" x1="212" y1="226" x2="248" y2="210"/>
+  <line class="a" x1="212" y1="292" x2="248" y2="292"/>
+  <line class="a" x1="452" y1="60" x2="478" y2="52"/>
+</svg>
+<figcaption>Figure 4. Each adapter calls a shared module. The GDAL reader feeds <code>ossie.py</code>. <code>ossie.py</code> writes <code>Layers.json</code>. <code>okf_from_aprx.py</code> writes the pages from the same model.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Function</th><th>File</th><th>Task</th></tr>
+  <tr><td><code>build_layers</code></td><td><code>layers_from_aprx.py</code></td><td>Reads the project. Skips fields. Samples values. Returns all columns.</td></tr>
+  <tr><td><code>build_model</code></td><td><code>ossie.py</code></td><td>Makes the model. Adds DuckDB facts and the overlay. Marks pruned columns.</td></tr>
+  <tr><td><code>_sampled</code>, <code>_in_view</code></td><td><code>ossie.py</code></td><td>Read the marks <code>sampled</code> and <code>view</code>.</td></tr>
+  <tr><td><code>model_to_layers</code></td><td><code>ossie.py</code></td><td>Writes the <code>Layers.json</code> view.</td></tr>
+  <tr><td><code>pages_view</code></td><td><code>okf_from_aprx.py</code></td><td>Removes the pruned columns and layers for the pages.</td></tr>
+  <tr><td><code>render</code></td><td><code>okf_from_aprx.py</code></td><td>Writes the index, the pages, the log, the model, and the skill.</td></tr>
+  <tr><td><code>Layer.prune_columns</code></td><td><code>catalog.py</code></td><td>Prunes in the Pro toolbox. The toolbox does not use the model.</td></tr>
+</table>
+
+<h2 id="tech">7. Technical rules</h2>
+<ul>
+  <li>The base package has no dependencies. It uses the Python standard library. Python 3.11 or newer is necessary.</li>
+  <li>Extras add features: <code>fgdb</code> (GDAL), <code>duckdb</code>, <code>model</code> (Pydantic), <code>mcp</code>, and <code>dev</code>.</li>
+  <li>The XML parser rejects DTD and entity declarations. It raises <code>ValueError</code> for malformed input.</li>
+  <li>The writer saves each file atomically.</li>
+  <li>The catalog keeps empty values and field order.</li>
+  <li><code>Layers.json</code> and the OKF pages prune columns that have no values. The model keeps them.</li>
+  <li><code>model_to_layers(model)</code> is byte-identical to <code>catalog.Layers(pruned).dumps()</code>. The Pro toolbox writes the second form. A test checks that the two are equal.</li>
+  <li><code>layers-json</code> imports <code>ossie</code> inside <code>main</code>. <code>ossie</code> imports the reader, so a module-level import makes a cycle.</li>
+  <li>The full-project exporter builds a new database next to the destination. It publishes the database only after success.</li>
+  <li>Each command accepts <code>--json</code>. It prints one report with <code>written</code>, <code>skipped</code>, <code>warnings</code>, <code>counts</code>, and <code>exit</code>.</li>
+  <li>Each command accepts <code>--check</code>. It writes nothing. It exits with code 1 when the files on disk are stale.</li>
+  <li>The hide/update tool makes the first letter of each alias word uppercase. It does not change the other letters. Thus <code>NPD papers</code> becomes <code>NPD Papers</code>.</li>
+</ul>
+
+<table>
+  <tr><th>Exit code</th><th>Meaning</th></tr>
+  <tr><td>0</td><td>Success</td></tr>
+  <tr><td>1</td><td>Error</td></tr>
+  <tr><td>2</td><td>Usage error</td></tr>
+  <tr><td>3</td><td>Nothing to write</td></tr>
+</table>
+
+<h2 id="use">8. Basic use</h2>
+<p>Create a catalog:</p>
+<pre>layers-json /data/NorthSea/NorthSea.aprx</pre>
+<p>Create a knowledge bundle:</p>
+<pre>layers-okf /data/NorthSea/NorthSea.aprx --map Map -o ./knowledge</pre>
+<p>Make sure that the bundle is current:</p>
+<pre>layers-okf /data/NorthSea/NorthSea.aprx --map Map -o ./knowledge --check</pre>
+<p>Serve the bundle to an agent over MCP:</p>
+<pre>layers-mcp ./knowledge</pre>
+<p>Install the development tools:</p>
+<pre>uv sync --extra dev --extra fgdb --extra duckdb --extra mcp</pre>
+<p>Run the tests:</p>
+<pre>uv run pytest -q</pre>
+
+<h2 id="northsea">9. Example: NorthSea</h2>
+<p>NorthSea is an ArcGIS Pro project. It has one map with three layers: Wells, Pipelines, and Discoveries. The data source is a File Geodatabase. This run used macOS without ArcGIS Pro on 2026-10-19. <code>$P</code> is the project folder.</p>
+
+<figure>
+<svg id="f5" viewBox="0 0 640 200" role="img" aria-labelledby="f5t">
+  <title id="f5t">The order of the NorthSea steps</title>
+  <style>
+    #f5 .n { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    #f5 .o { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; }
+    #f5 .t { font: 13px system-ui, sans-serif; fill: #57606a; }
+    #f5 .m { font: 13px ui-monospace, Menlo, monospace; fill: #1b1f24; }
+    #f5 .a { stroke: #57606a; stroke-width: 2; fill: none; marker-end: url(#ah5); }
+  </style>
+  <defs><marker id="ah5" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+  <rect class="n" x="10" y="70" width="130" height="60" rx="6"/>
+  <text class="m" x="22" y="96">NorthSea.aprx</text>
+  <text class="m" x="22" y="116">+ NorthSea.gdb</text>
+  <line class="a" x1="142" y1="100" x2="168" y2="100"/>
+  <rect class="o" x="170" y="70" width="120" height="60" rx="6"/>
+  <text class="m" x="182" y="96">Layers.json</text>
+  <text class="t" x="182" y="116">step 1</text>
+  <line class="a" x1="292" y1="100" x2="318" y2="100"/>
+  <rect class="o" x="320" y="70" width="120" height="60" rx="6"/>
+  <text class="m" x="332" y="96">NorthSea.ddb</text>
+  <text class="t" x="332" y="116">step 2</text>
+  <line class="a" x1="442" y1="90" x2="458" y2="60"/>
+  <line class="a" x1="442" y1="110" x2="458" y2="140"/>
+  <rect class="o" x="460" y="20" width="170" height="60" rx="6"/>
+  <text class="m" x="472" y="46">NorthSea.ossie.json</text>
+  <text class="t" x="472" y="66">step 3</text>
+  <rect class="o" x="460" y="120" width="170" height="60" rx="6"/>
+  <text class="m" x="472" y="146">okf/</text>
+  <text class="t" x="472" y="166">step 4</text>
+</svg>
+<figcaption>Figure 5. The DuckDB load needs <code>Layers.json</code>. The model and the bundle need the DuckDB file.</figcaption>
+</figure>
+
+<ol>
+  <li>Create the catalog:
+<pre>layers-json $P/NorthSea.aprx --use-ilike --subtype-alias-suffix -o out</pre></li>
+  <li>Load the rows into DuckDB:
+<pre>DUCKDB_PATH=$PWD/out/NorthSea.ddb LAYERS_JSON=$PWD/out/Layers.json \
+  bash scripts/fgdb_to_duckdb.sh $P</pre></li>
+  <li>Create the model:
+<pre>layers-ossie $P/NorthSea.aprx --use-ilike --subtype-alias-suffix \
+  --ddb out/NorthSea.ddb --overlay examples/northsea/layers.overlay.json -o out</pre></li>
+  <li>Create the bundle:
+<pre>layers-okf $P/NorthSea.aprx --use-ilike --subtype-alias-suffix \
+  --ddb out/NorthSea.ddb --overlay examples/northsea/layers.overlay.json \
+  -o out/okf --fresh-days 30</pre></li>
+</ol>
+
+<table>
+  <tr><th>Output</th><th>Result</th></tr>
+  <tr><td><code>Layers.json</code></td><td>3 layers, 48 columns. After the project's own hint step, the file is byte-identical to the 0.4.2 file in the project.</td></tr>
+  <tr><td><code>NorthSea.ddb</code></td><td>Wells 9,299 rows, Pipelines 73 rows, Discoveries 1,684 rows. The <code>sp_ref</code> table holds EPSG:4326. Each catalog column is in its table.</td></tr>
+  <tr><td><code>NorthSea.ossie.json</code></td><td>3 datasets, 54 fields, 4 relationships. The primary key is <code>OBJECTID</code>. The Wells valid time is <code>entry_date</code> to <code>completion_date</code>. Validation found 0 errors.</td></tr>
+  <tr><td><code>okf/</code></td><td>7 files: 3 dataset pages, an index, a log, the model, and the agent skill.</td></tr>
+  <tr><td><code>layers.overlay.suggested.json</code></td><td>2 candidates from <code>layers-json suggest</code>: a period and a valid time on Wells.</td></tr>
+  <tr><td><code>NorthSea.updated.aprx</code></td><td>5 alias changes on Wells. 0 hidden fields.</td></tr>
+</table>
+
+<p>Checks:</p>
+<ul>
+  <li><code>--check</code> on the model and on the bundle exits with code 0. A second run writes the same bytes.</li>
+  <li><code>model_to_layers</code> on a model without the overlay gives the <code>Layers.json</code> of step 1, byte for byte.</li>
+  <li><code>layers-mcp</code> answers the search <code>oil wells</code> with Wells.</li>
+</ul>
+
+<p>Findings:</p>
+<ul>
+  <li>The hide/update tool used Python <code>str.title()</code>. It changed <code>NPD papers</code> to <code>Npd Papers</code>. The tool now changes only the first letter of each word.</li>
+  <li>The rules in <code>HideUpdateTool.json</code> are older than the aliases in the project. They replace the alias <code>Has NPD Papers</code> with <code>NPD Papers</code>. Update the rules before you use the updated project.</li>
+  <li>The project keeps its column hints in an older overlay format. Only <code>Layers.json</code> gets these hints. The model and the bundle do not.</li>
+  <li>The domain <code>OILGAS_SOURCE</code> is older than the data. Wellbores and Discoveries use it for <code>source</code>. The value <code>OGA</code> (5,453 rows) and the value <code>DEA/GEUS</code> (292 rows) have no code. The code <code>DECC</code> has no rows. Thus the hints do not find the UK wells. <code>layers-ossie --ddb</code> writes a warning for this.</li>
+</ul>
+
+<h3>9.1 Fix the NorthSea domain</h3>
+<p>The script <code>examples/northsea/fix_oilgas_source_domain.py</code> fixes the domain in ArcGIS Pro on Windows. It adds the codes <code>OGA</code> and <code>DEA/GEUS</code>. It removes the code <code>DECC</code>. It does not change rows.</p>
+<ol>
+  <li>Copy the script to the Windows computer.</li>
+  <li>Close the project in ArcGIS Pro. A domain change needs a schema lock.</li>
+  <li>Open a command prompt.</li>
+  <li>Run the script without <code>--apply</code>. It shows the changes and does not make them:
+<pre>"C:\Program Files\ArcGIS\Pro\bin\Python\scripts\propy.bat" fix_oilgas_source_domain.py C:\data\NorthSea\NorthSea.gdb</pre></li>
+  <li>Read the report. Make sure that it adds <code>OGA</code> and <code>DEA/GEUS</code> and removes <code>DECC</code>.</li>
+  <li>Run the script with <code>--apply</code>. It copies the geodatabase to <code>NorthSea_backup_&lt;timestamp&gt;.gdb</code> first:
+<pre>"C:\Program Files\ArcGIS\Pro\bin\Python\scripts\propy.bat" fix_oilgas_source_domain.py C:\data\NorthSea\NorthSea.gdb --apply</pre></li>
+  <li>Run <code>layers-json</code> and <code>layers-okf</code> again. The warning <code>values with no code</code> does not occur.</li>
+</ol>
+<p>Use <code>--keep-unused</code> to keep the code <code>DECC</code>. A value with no label in the script stops the script before a change. The DuckDB export holds codes, so it does not change.</p>
+
+<h2 id="pods">10. Example: PODS_FirstPipe_2026</h2>
+<p>PODS_FirstPipe_2026 is a pipeline project in the PODS data model. It has one map, <code>PODS</code>, with 45 layers. The data source is a File Geodatabase with sample data. Most PODS fields are empty in this sample. Thus the project shows the prune rule clearly. This run used macOS without ArcGIS Pro on 2026-11-12. <code>$P</code> is the project folder. <code>$OUT</code> is an output folder outside the project.</p>
+
+<figure>
+<svg id="f6" viewBox="0 0 640 230" role="img" aria-labelledby="f6t">
+  <title id="f6t">The 1,480 model fields of PODS_FirstPipe_2026 by output</title>
+  <style>
+    #f6 .v { fill: #1a7f37; }
+    #f6 .g { fill: #0969da; }
+    #f6 .k { fill: #9a6700; }
+    #f6 .p { fill: #d0d7de; stroke: #8c959f; }
+    #f6 .t { font: 13px system-ui, sans-serif; fill: #1b1f24; }
+    #f6 .w { font: bold 13px system-ui, sans-serif; fill: #fff; }
+    #f6 .h { font: bold 13px system-ui, sans-serif; fill: #57606a; }
+  </style>
+  <text class="h" x="10" y="22">Model: 1,480 fields in 43 datasets</text>
+  <!-- scale: 600 px = 1480 fields -->
+  <rect class="v" x="10" y="36" width="221" height="44"/>
+  <rect class="g" x="231" y="36" width="17" height="44"/>
+  <rect class="k" x="248" y="36" width="17" height="44"/>
+  <rect class="p" x="265" y="36" width="345" height="44"/>
+  <text class="w" x="20" y="63">545 columns</text>
+  <text class="t" x="380" y="63">849 pruned columns</text>
+  <rect class="v" x="10" y="104" width="14" height="14"/><text class="t" x="32" y="116">545 columns with values: in Layers.json, pages, model</text>
+  <rect class="g" x="10" y="128" width="14" height="14"/><text class="t" x="32" y="140">43 geometry fields: pages and model (Layers.json: stype)</text>
+  <rect class="k" x="10" y="152" width="14" height="14"/><text class="t" x="32" y="164">43 primary keys (objectid): pages and model</text>
+  <rect class="p" x="10" y="176" width="14" height="14"/><text class="t" x="32" y="188">849 columns with no value: model only (sampled: false)</text>
+  <text class="t" x="10" y="218">Before this change, the pages listed the 849 empty columns too.</text>
+</svg>
+<figcaption>Figure 6. The model keeps all 1,480 fields. <code>Layers.json</code> shows 545. Each page shows its columns, geometry, and key. The bar length is to scale.</figcaption>
+</figure>
+
+<h3>10.1 Procedure</h3>
+<ol>
+  <li>List the maps and layers:
+<pre>layers-json inspect $P/PODS_FirstPipe_2026.aprx</pre></li>
+  <li>Create the catalog:
+<pre>layers-json $P/PODS_FirstPipe_2026.aprx -o $OUT/lj --json</pre></li>
+  <li>Create the bundle:
+<pre>layers-okf $P/PODS_FirstPipe_2026.aprx --ddb $P/PODS_FirstPipe_2026.duckdb -o $OUT/okf --json</pre></li>
+  <li>Make sure that the bundle is current:
+<pre>layers-okf $P/PODS_FirstPipe_2026.aprx --ddb $P/PODS_FirstPipe_2026.duckdb -o $OUT/okf --check</pre></li>
+  <li>Find candidate overlay entries:
+<pre>layers-json suggest $P/PODS_FirstPipe_2026.aprx --ddb $P/PODS_FirstPipe_2026.duckdb -o $OUT/suggest</pre></li>
+</ol>
+<p class="note">The project folder already holds a <code>Layers.json</code> and an <code>okf/</code> folder. Do not write the test output into the project folder.</p>
+
+<h3>10.2 Results</h3>
+<table>
+  <tr><th>Item</th><th>Result</th></tr>
+  <tr><td>Layers in the map</td><td>45. The reader skipped 2 layers with no readable columns: <code>Pipeline Corridor</code> and <code>Outside Pipeline Corrodor</code>.</td></tr>
+  <tr><td><code>Layers.json</code></td><td>43 layers, 545 columns. Byte-identical to the output of <code>main</code> before this change.</td></tr>
+  <tr><td>Model</td><td>43 datasets, 1,480 fields. Identical to the model of <code>main</code>, except the 849 new <code>sampled: false</code> marks. Ossie validation passed.</td></tr>
+  <tr><td>OKF pages</td><td>43 pages. The pages lost 849 empty-column rows. On each page, the schema fields are equal to the <code>Layers.json</code> columns plus geometry and key.</td></tr>
+  <tr><td>Bundle</td><td>47 files. A second run writes the same bytes. <code>--check</code> exits with code 0.</td></tr>
+  <tr><td>DuckDB facts</td><td>43 tables, 1,394 fields. The recorded facts are equal to the computed facts. No layer has a row-count difference.</td></tr>
+  <tr><td><code>suggest</code></td><td>49 periods, 41 valid times, 117 unique keys. The valid time of each PODS layer is <code>from_date</code> to <code>to_date</code>.</td></tr>
+  <tr><td>Search</td><td>The search <code>valve</code> finds <code>VALVE</code> first.</td></tr>
+</table>
+
+<h3>10.3 Example page</h3>
+<p>This is the start of <code>datasets/VALVE.md</code>. The key <code>objectid</code> is on the page. The VALVE layer has 10 empty columns, for example <code>to_date</code>, <code>comments</code>, and <code>pipeline_id</code>. These columns are in the model. They are not on the page.</p>
+<pre>---
+type: "Ossie Dataset"
+title: "VALVE"
+description: "A manufactured pressurized fitting used to control or impede flow of product through a pipeline system."
+source: "PODS_FirstPipe_2026.main.VALVE"
+table_name: "VALVE"
+primary_key: ["objectid"]
+srid: 4326
+row_count: 2
+---
+
+# Schema
+
+| Field | Type | Description | Values |
+|---|---|---|---|
+| `objectid` | Integer |  |  |
+| `manufactured_date` | DateTime |  | `1972-05-01 00:00:00`, `1972-04-15 00:00:00` |
+| `functional_status` | String |  | coded, see below |
+| `model` | String |  | `5232F` |
+| `rating` | Integer |  | `600` |</pre>
+
+<h3>10.4 Overlay</h3>
+<p>The file <code>examples/pods_firstpipe_2026/layers.overlay.json</code> holds three entries from <code>suggest</code>:</p>
+<ul>
+  <li>The valid time of <code>VALVE</code> is <code>from_date</code> to <code>to_date</code>.</li>
+  <li>The valid time of <code>PIPE SEGMENT</code> is <code>from_date</code> to <code>to_date</code>.</li>
+  <li><code>valve_identifier</code> is a unique key of <code>VALVE</code>.</li>
+</ul>
+<p>With this overlay, <code>Layers.json</code> gets a <code>temporal</code> key on these two layers. No other line changes.</p>
+
+<h2 id="smoke">11. Smoke test</h2>
+<p><code>scripts/smoke_projects.py</code> runs each command on real projects. It writes the output to <code>smoke-out/</code>. It does not write to a project folder. It records the results in <code>smoke-out/report.json</code>.</p>
+<ol>
+  <li>Install the extras:
+<pre>uv sync --extra dev --extra fgdb --extra duckdb --extra mcp</pre></li>
+  <li>Run both projects:
+<pre>uv run python scripts/smoke_projects.py</pre></li>
+  <li>Run one project:
+<pre>uv run python scripts/smoke_projects.py PODS_FirstPipe_2026</pre></li>
+</ol>
+<p class="note">The script needs the <code>mcp</code> extra. Without it, the script stops with <code>ModuleNotFoundError: No module named 'mcp'</code>.</p>
+
+<p>Results on 2026-11-12, branch <code>refactor/one-pipeline</code>:</p>
+<div class="wrap">
+<table>
+  <tr><th></th><th>NorthSea</th><th>PODS</th></tr>
+  <tr><td>Layers / columns in <code>Layers.json</code></td><td>3 / 48</td><td>43 / 545</td></tr>
+  <tr><td>Model datasets / fields / relationships</td><td>3 / 54 / 4</td><td>43 / 1,480 / 0</td></tr>
+  <tr><td>Model fields not in <code>Layers.json</code></td><td>3</td><td>892</td></tr>
+  <tr><td>OKF bundle files</td><td>7</td><td>47</td></tr>
+  <tr><td><code>Layers.json</code> from the model = direct output</td><td>yes</td><td>yes</td></tr>
+  <tr><td><code>layers-json --check</code> exit</td><td>0</td><td>0</td></tr>
+  <tr><td>Ossie validation</td><td>pass</td><td>pass</td></tr>
+  <tr><td>OKF second run identical / <code>--check</code> exit</td><td>yes / 0</td><td>yes / 0</td></tr>
+  <tr><td><code>verified</code> kept, then removed on change</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Search finds the expected layer first</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Project folder unchanged</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Hide/update check</td><td>runs</td><td>skipped</td></tr>
+  <tr><td>Seconds</td><td>8</td><td>9</td></tr>
+</table>
+</div>
+<p>Notes on the results:</p>
+<ul>
+  <li>The hide/update check needs <code>HideUpdateTool.json</code> in the project folder. PODS has no such file. The script records <code>skipped</code> for it.</li>
+  <li>The hide/update check exits with code 1 on NorthSea. This is correct. The script runs <code>--check</code> without a written <code>.updated.aprx</code>, so the file is stale.</li>
+  <li>The check <code>warnings_match_facts</code> now compares only the row-count warnings. Domain warnings (<code>values with no code</code>) are about field values. Before this fix, the NorthSea <code>source</code> warning made the check fail.</li>
+  <li>The comparison with the older sibling repository (<code>../layers-json</code>) is not equal on PODS. That repository still writes the editor-tracking fields and does not write <code>globalid</code>. Commit <code>d232dd2</code> changed this on purpose.</li>
+</ul>
+
+<h2 id="limits">12. Limits</h2>
+<ul>
+  <li>The off-Pro reader supports File Geodatabase and PostgreSQL. It skips other SDE backends and web services.</li>
+  <li>The tests use ArcPy doubles. They do not prove native ArcGIS Pro behavior. <code>Layers.pyt</code> did not change.</li>
+  <li>The Ossie geo profile has version <code>0.1.0</code>. It can change.</li>
+  <li>A layer with an invalid table name now stops <code>layers-json</code>, also when all its columns are empty. Before, the reader pruned that layer before the name check.</li>
+  <li>The PODS sample has few rows: 2 valves and 3 pipe segments. The PODS overlay comes from <code>suggest</code>, not from a review by a person.</li>
+</ul>
+
+</body>
+</html>

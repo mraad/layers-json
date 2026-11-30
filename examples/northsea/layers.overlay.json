@@ -1,0 +1,158 @@
+{
+  "layers": {
+    "Wells": {
+      "columns": {
+        "water_depth": {
+          "unit": "meters",
+          "hints": [
+            "Water depth at the well location, in meters.",
+            "ALWAYS use SQL CAST AS DOUBLE PRECISION when comparing a value with the column water_depth.",
+            "Use 'water_depth = cast(110.0 as DOUBLE PRECISION)' for 'water depth is 110.0'."
+          ]
+        },
+        "multilateral": {
+          "hints": [
+            "Make sure to uppercase the compared values of the column multilateral in the where clause.",
+            "For example: given the value >>no<< becomes >>NO<<",
+            "Text for value YES: that are multilateral.",
+            "Text for value NO: that are not multilateral."
+          ]
+        },
+        "discovery_wellbore": {
+          "hints": [
+            "Make sure to uppercase the compared values of the column discovery_wellbore in the where clause.",
+            "For example: given the value >>no<< becomes >>NO<<",
+            "Text for value YES: that are discovery wellbores.",
+            "Text for value NO: that are not discovery wellbores."
+          ]
+        },
+        "npd_papers": {
+          "alias": "NPD papers",
+          "hints": [
+            "ALWAYS use SQL CAST AS SMALLINT when comparing a value with the column npd_papers.",
+            "Use 'npd_papers = cast(0 as SMALLINT)' for 'NPD papers is 0'."
+          ]
+        },
+        "cuttings_sample": {
+          "hints": [
+            "Make sure to uppercase the compared values of the column cuttings_sample in the where clause.",
+            "For example: given the value >>yes<< becomes >>YES<<",
+            "Text for value YES: with cuttings samples.",
+            "Text for value NO: without cuttings samples."
+          ]
+        },
+        "core_sample": {
+          "hints": [
+            "Make sure to uppercase the compared values of the column core_sample in the where clause.",
+            "For example: given the value >>yes<< becomes >>YES<<",
+            "Text for value YES: with core samples.",
+            "Text for value NO: without core samples."
+          ]
+        },
+        "content_type": {
+          "hints": [
+            "Use 'content_type = cast(0 as SMALLINT)' for 'dry'.",
+            "Use 'content_type = cast(1 as SMALLINT)' for 'oil'.",
+            "Use 'content_type = cast(2 as SMALLINT)' for 'gas'.",
+            "Use 'content_type = cast(4 as SMALLINT)' for 'oil shows'.",
+            "Use 'content_type = cast(5 as SMALLINT)' for 'oil/gas'.",
+            "Use 'content_type = cast(7 as SMALLINT)' for 'gas/condensate'.",
+            "Use 'content_type = cast(8 as SMALLINT)' for 'gas shows'.",
+            "Use 'content_type = cast(9 as SMALLINT)' for 'shows'.",
+            "Use 'content_type = cast(10 as SMALLINT)' for 'oil/gas shows'.",
+            "Use 'content_type = cast(11 as SMALLINT)' for 'gas/condensate shows'.",
+            "Use 'content_type = cast(12 as SMALLINT)' for 'oil/condensate shows'.",
+            "Use 'content_type = cast(13 as SMALLINT)' for 'oil/gas/condensate'.",
+            "Use 'content_type = cast(14 as SMALLINT)' for 'water'.",
+            "Use 'content_type = cast(15 as SMALLINT)' for 'oil/condensate'.",
+            "Use 'content_type = cast(16 as SMALLINT)' for 'unknown'.",
+            "Use 'content_type = cast(17 as SMALLINT)' for 'salt'.",
+            "ALWAYS use SQL CAST AS SMALLINT when comparing a value with the column content_type."
+          ]
+        }
+      },
+      "valid_time": {
+        "start": "entry_date",
+        "end": "completion_date"
+      }
+    },
+    "Discoveries": {
+      "columns": {
+        "discovery_type": {
+          "hints": [
+            "Use 'discovery_type = cast(-1 as INTEGER)' for 'unknown'.",
+            "Use 'discovery_type = cast(1 as INTEGER)' for 'gas'.",
+            "Use 'discovery_type = cast(2 as INTEGER)' for 'gas/condensate'.",
+            "Use 'discovery_type = cast(3 as INTEGER)' for 'oil'.",
+            "Use 'discovery_type = cast(4 as INTEGER)' for 'oil/gas'.",
+            "Use 'discovery_type = cast(5 as INTEGER)' for 'condensate'.",
+            "ALWAYS use SQL CAST AS INTEGER when comparing a value with the column discovery_type."
+          ]
+        },
+        "included_in_field": {
+          "hints": [
+            "Make sure to uppercase the compared values of the column included_in_field in the where clause.",
+            "For example: given the value >>yes<< becomes >>YES<<",
+            "Text for value YES: that are included in a field.",
+            "Text for value NO: that are not included in a field."
+          ]
+        }
+      }
+    }
+  },
+  "relationships": [
+    {
+      "name": "wells_near_pipelines",
+      "from": "Wells",
+      "to": "Pipelines",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within_distance",
+        "distance": 500
+      },
+      "ai_context": {
+        "instructions": "Distance is in metres; evaluate it in a projected CRS (NorthSea uses EPSG:3035)."
+      }
+    },
+    {
+      "name": "wells_in_discoveries",
+      "from": "Wells",
+      "to": "Discoveries",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within"
+      }
+    },
+    {
+      "name": "concurrent_drilling",
+      "from": "Wells",
+      "to": "Wells",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within_distance",
+        "distance": 2000
+      },
+      "temporal": {
+        "predicate": "during"
+      },
+      "ai_context": {
+        "instructions": "A well drilled during another well's drilling interval within 2 km of it."
+      }
+    },
+    {
+      "name": "pipelines_discoveries",
+      "from": "Pipelines",
+      "to": "Discoveries",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry"
+      },
+      "ai_context": {
+        "instructions": "A potential spatial join; choose the predicate at query time."
+      }
+    }
+  ]
+}

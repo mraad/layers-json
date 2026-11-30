@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/apache/ossie/profiles/geo-profile.schema.json",
+  "title": "Ossie geo profile",
+  "description": "The JSON `data` of a `custom_extensions` entry with `vendor_name: OSSIE_GEO`: `#/$defs/model` on the model, `#/$defs/field` on a field, `#/$defs/dataset` on a dataset. Vendor-neutral facts about the database the model points at; a candidate for the core spec.",
+  "$defs": {
+    "model": {
+      "type": "object",
+      "description": "Which profile the model is written in: the geo core keys (Geometry, valid_time, spatial and temporal relationships) are a proposal until Ossie accepts them",
+      "properties": {
+        "profile": {"const": "ossie-geo"},
+        "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+"}
+      },
+      "required": ["profile", "version"],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "array",
+          "description": "Coded values: the stored value and what it means",
+          "items": {
+            "type": "object",
+            "properties": {"value": {"type": "string"}, "label": {"type": "string"}},
+            "required": ["value", "label"],
+            "additionalProperties": false
+          }
+        },
+        "range": {
+          "type": "array",
+          "description": "Allowed [min, max]",
+          "items": {"type": "number"},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "unit": {"type": "string", "minLength": 1, "description": "Unit of measure, e.g. meters"},
+        "domain": {
+          "enum": ["subtype", "coded", "range"],
+          "description": "Where codes or range came from: a subtype, a coded-value domain or a range domain"
+        },
+        "derived_from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Provenance of a stored analysis result"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Observed in the database when the model was written",
+          "properties": {
+            "approx_distinct": {"type": "integer", "minimum": 0},
+            "nulls": {"type": "integer", "minimum": 0},
+            "min": {"type": ["number", "string"]},
+            "max": {"type": ["number", "string"]},
+            "value_counts": {
+              "type": "array",
+              "description": "Most frequent values first: [value, count]",
+              "items": {
+                "type": "array",
+                "prefixItems": [{"type": "string"}, {"type": "integer", "minimum": 1}],
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "dataset": {
+      "type": "object",
+      "properties": {
+        "row_count": {"type": "integer", "minimum": 0},
+        "spatial_index": {
+          "type": "object",
+          "description": "A discrete global grid cell column that indexes the rows, e.g. H3 at resolution 9",
+          "properties": {
+            "type": {"enum": ["h3", "s2", "geohash"]},
+            "field": {"type": "string"},
+            "resolution": {"type": "integer", "minimum": 0}
+          },
+          "required": ["type", "field"],
+          "additionalProperties": false
+        },
+        "extent": {
+          "type": "array",
+          "description": "[xmin, ymin, xmax, ymax] in the geometry field's srid",
+          "items": {"type": "number"},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "periods": {
+          "type": "object",
+          "description": "Named periods other than the valid time, in the valid_time form",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                "required": ["start", "end"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {"instant": {"type": "string"}},
+                "required": ["instant"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    }
+  }
+}
