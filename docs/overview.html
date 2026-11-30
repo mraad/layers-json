@@ -602,38 +602,45 @@ row_count: 2
 <ol>
   <li>Install the extras:
 <pre>uv sync --extra dev --extra fgdb --extra duckdb --extra mcp</pre></li>
-  <li>Run both projects:
+  <li>Run all five projects:
 <pre>uv run python scripts/smoke_projects.py</pre></li>
   <li>Run one project:
 <pre>uv run python scripts/smoke_projects.py PODS_FirstPipe_2026</pre></li>
 </ol>
 <p class="note">The script needs the <code>mcp</code> extra. Without it, the script stops with <code>ModuleNotFoundError: No module named 'mcp'</code>.</p>
 
-<p>Results on 2026-11-12, branch <code>refactor/one-pipeline</code>:</p>
+<p>Results on 2026-11-30:</p>
 <div class="wrap">
 <table>
-  <tr><th></th><th>NorthSea</th><th>PODS</th></tr>
-  <tr><td>Layers / columns in <code>Layers.json</code></td><td>3 / 48</td><td>43 / 545</td></tr>
-  <tr><td>Model datasets / fields / relationships</td><td>3 / 54 / 4</td><td>43 / 1,480 / 0</td></tr>
-  <tr><td>Model fields not in <code>Layers.json</code></td><td>3</td><td>892</td></tr>
-  <tr><td>OKF bundle files</td><td>7</td><td>47</td></tr>
-  <tr><td><code>Layers.json</code> from the model = direct output</td><td>yes</td><td>yes</td></tr>
-  <tr><td><code>layers-json --check</code> exit</td><td>0</td><td>0</td></tr>
-  <tr><td>Ossie validation</td><td>pass</td><td>pass</td></tr>
-  <tr><td>OKF second run identical / <code>--check</code> exit</td><td>yes / 0</td><td>yes / 0</td></tr>
-  <tr><td><code>verified</code> kept, then removed on change</td><td>yes</td><td>yes</td></tr>
-  <tr><td>Search finds the expected layer first</td><td>yes</td><td>yes</td></tr>
-  <tr><td>Project folder unchanged</td><td>yes</td><td>yes</td></tr>
-  <tr><td>Hide/update check</td><td>runs</td><td>skipped</td></tr>
-  <tr><td>Seconds</td><td>8</td><td>9</td></tr>
+  <tr><th></th><th>NorthSea</th><th>ERGIS</th><th>Naperville</th><th>Ohio</th><th>PODS</th></tr>
+  <tr><td>Layers / columns in <code>Layers.json</code></td><td>3 / 48</td><td>4 / 99</td><td>8 / 141</td><td>2 / 23</td><td>43 / 561</td></tr>
+  <tr><td>Model datasets / fields / relationships</td><td>3 / 54 / 4</td><td>4 / 110 / 4</td><td>8 / 263 / 0</td><td>2 / 29 / 0</td><td>43 / 1,479 / 0</td></tr>
+  <tr><td>Model fields not in <code>Layers.json</code></td><td>3</td><td>7</td><td>114</td><td>4</td><td>875</td></tr>
+  <tr><td>OKF bundle files</td><td>7</td><td>8</td><td>12</td><td>6</td><td>47</td></tr>
+  <tr><td><code>Layers.json</code> from the model = direct output</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td><code>layers-json --check</code> exit</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+  <tr><td>Ossie validation</td><td>pass</td><td>pass</td><td>pass</td><td>pass</td><td>pass</td></tr>
+  <tr><td>OKF second run identical / <code>--check</code> exit</td><td>yes / 0</td><td>yes / 0</td><td>yes / 0</td><td>yes / 0</td><td>yes / 0</td></tr>
+  <tr><td><code>verified</code> kept, then removed on change</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td><code>suggest</code> finds the expected facts</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Search finds the expected layer first</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Project folder unchanged</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Hide/update check</td><td>runs</td><td>runs</td><td>skipped</td><td>skipped</td><td>skipped</td></tr>
+  <tr><td>Seconds</td><td>9</td><td>310</td><td>13</td><td>6</td><td>10</td></tr>
 </table>
 </div>
 <p>Notes on the results:</p>
 <ul>
-  <li>The hide/update check needs <code>HideUpdateTool.json</code> in the project folder. PODS has no such file. The script records <code>skipped</code> for it.</li>
-  <li>The hide/update check exits with code 1 on NorthSea. This is correct. The script runs <code>--check</code> without a written <code>.updated.aprx</code>, so the file is stale.</li>
-  <li>The check <code>warnings_match_facts</code> now compares only the row-count warnings. Domain warnings (<code>values with no code</code>) are about field values. Before this fix, the NorthSea <code>source</code> warning made the check fail.</li>
-  <li>The comparison with the older sibling repository (<code>../layers-json</code>) is not equal on PODS. That repository still writes the editor-tracking fields and does not write <code>globalid</code>. Commit <code>d232dd2</code> changed this on purpose.</li>
+  <li>The hide/update check needs <code>HideUpdateTool.json</code> in the project folder. Naperville, Ohio and PODS have no such file. The script records <code>skipped</code> for them.</li>
+  <li>The hide/update check exits with code 1 on NorthSea and ERGIS. This is correct. The script runs <code>--check</code> without a written <code>.updated.aprx</code>, so the file is stale.</li>
+  <li>The comparison with the 0.4.2 checkout (<code>../layers-json-0.4.2</code>) is equal only on NorthSea. 0.5 changed the others on purpose:
+    <ul>
+      <li>PODS: 0.4.2 still writes the editor-tracking fields and does not write <code>globalid</code>.</li>
+      <li>ERGIS: 0.5 samples 500,000 rows per layer (0.4.2: 20,000), so a large layer gets other sample values.</li>
+      <li>Naperville and Ohio: the projects keep their data on the ArcGIS Pro VM drive <code>Z:</code>. 0.4.2 cannot open those paths. 0.5 finds them under the project's own folders.</li>
+    </ul></li>
+  <li>Naperville also has 15 utility network layers from a feature service. The reader skips them with the reason <code>unsupported workspace</code>.</li>
+  <li>Ohio has no DuckDB export in the source project. Make it once with <code>layers-duckdb-gdal Ohio.aprx</code>.</li>
 </ul>
 
 <h2 id="limits">12. Limits</h2>

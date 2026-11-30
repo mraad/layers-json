@@ -1,0 +1,92 @@
+{
+  "layers": {
+    "Wells": {
+      "valid_time": {
+        "instant": "completion_date"
+      }
+    },
+    "Competitor Leases": {
+      "valid_time": {
+        "start": "effective_date",
+        "end": "expiration_date_current"
+      },
+      "fields": [
+        {
+          "name": "days_to_expiration_today",
+          "expression": "DATEDIFF('day', CURRENT_DATE, expiration_date_current)",
+          "datatype": "Integer",
+          "description": "Days until the lease expires, computed when queried."
+        }
+      ],
+      "derived_from": {
+        "days_to_expiration": "expiration_date_current minus 2026-05-12, stored at load time; stale since."
+      }
+    },
+    "Company Leases": {
+      "fields": [
+        {
+          "name": "effective_on",
+          "expression": "CAST(effective_date AS DATE)",
+          "datatype": "Date",
+          "description": "effective_date, stored as ISO text"
+        },
+        {
+          "name": "expires_on",
+          "expression": "CAST(expiration_date_current AS DATE)",
+          "datatype": "Date",
+          "description": "expiration_date_current, stored as ISO text"
+        }
+      ],
+      "valid_time": {
+        "start": "effective_on",
+        "end": "expires_on"
+      }
+    }
+  },
+  "relationships": [
+    {
+      "name": "well_in_field",
+      "from": "Wells",
+      "to": "Fields",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within"
+      }
+    },
+    {
+      "name": "well_on_competitor_lease",
+      "from": "Wells",
+      "to": "Competitor Leases",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within"
+      }
+    },
+    {
+      "name": "well_completed_during_lease",
+      "from": "Wells",
+      "to": "Competitor Leases",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within"
+      },
+      "temporal": {
+        "predicate": "during"
+      }
+    },
+    {
+      "name": "competitor_near_company",
+      "from": "Competitor Leases",
+      "to": "Company Leases",
+      "spatial": {
+        "from_field": "geometry",
+        "to_field": "geometry",
+        "predicate": "within_distance",
+        "distance": 1000
+      }
+    }
+  ]
+}
