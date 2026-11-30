@@ -114,6 +114,7 @@ domain) are pruned: this is a query-oriented catalog rather than an exhaustive s
 | `--max-values` | Maximum sampled distinct values per field; default 20 |
 | `--use-ilike` | Generate ILIKE guidance for mixed-case strings |
 | `--subtype-alias-suffix` | Append the layer alias to subtype descriptions |
+| `--keep-guid` | Keep GUID fields (left out by default, as in ArcGIS Pro); they are often join keys. The Pro tool has the same checkbox |
 | `--pg-table` | Add `schema.table[=Name[:display_field]]`; repeatable |
 
 PostgreSQL tables can be catalogued without a project:

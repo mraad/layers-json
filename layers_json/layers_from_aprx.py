@@ -413,6 +413,10 @@ def field_dtype(defn: ogr.FieldDefn) -> str:
     return _dtype_table().get((defn.GetType(), defn.GetSubType())) or defn.GetTypeName() or "String"
 
 
+# The field types OGR reads as String, named as arcpy's Field.type names them.
+ARCPY_TYPES = {"esriFieldTypeGUID": "Guid", "esriFieldTypeGlobalID": "GlobalID"}
+
+
 @dataclass
 class GdbItem:
     """The ArcGIS-only metadata for one feature class, from ``GDB_Items``."""
@@ -421,6 +425,8 @@ class GdbItem:
     subtype_field: str = ""
     subtypes: dict[str, str] = field(default_factory=dict)
     system_fields: set[str] = field(default_factory=set)
+    # Case-folded name -> "Guid"/"GlobalID" (ARCPY_TYPES).
+    field_types: dict[str, str] = field(default_factory=dict)
     shape_type: str = ""
     # The two values distilled from the Documentation XML, never the XML itself:
     # one NorthSea dataset carries 1.5MB of it to yield ~660 bytes. Unused
@@ -498,6 +504,10 @@ def read_gdb_items(prepare, ds: gdal.Dataset, wanted: set[str] | None = None) ->
                 value = root.findtext(tag)
                 if value:
                     item.system_fields.add(value)
+            for info in root.iter("GPFieldInfoEx"):
+                kind = ARCPY_TYPES.get(info.findtext("FieldType") or "")
+                if kind:
+                    item.field_types[(info.findtext("Name") or "").casefold()] = kind
             items[name] = item
     finally:
         layer.ResetReading()
@@ -531,7 +541,7 @@ def describe_columns(prepare, ds, ogr_layer, cim: CimLayer, item: GdbItem) -> li
     for i in range(defn.GetFieldCount()):
         fdefn = defn.GetFieldDefn(i)
         name = fdefn.GetName()
-        dtype = field_dtype(fdefn)
+        dtype = item.field_types.get(name.casefold()) or field_dtype(fdefn)
         if name.casefold() in cim.hidden:
             continue
         if dtype.lower() in prepare.exclude_types:
@@ -564,6 +574,8 @@ def describe_columns(prepare, ds, ogr_layer, cim: CimLayer, item: GdbItem) -> li
         domain_name = fdefn.GetDomainName()
         if domain_name and not keyval:
             coded, rng = _domain_values(ds, domain_name)
+            if dtype in ("Double", "Single"):  # GDAL prints codes "%.17g"; arcpy gives floats
+                coded = {str(float(code)): value for code, value in coded.items()}
             for code, value in coded.items():
                 keyval[code] = value
                 hints.append(catalog.coded_hint(name, code, value, prepare.type_mapping.get(dtype)))
@@ -856,6 +868,7 @@ def build_layers(
     max_values: int = 20,
     use_ilike: bool = False,
     subtype_alias_suffix: bool = False,
+    keep_guid: bool = False,
     include: list[str] | None = None,
     exclude: list[str] | None = None,
     map_name: str | None = None,
@@ -880,6 +893,8 @@ def build_layers(
     prepare.max_values = max_values
     prepare.use_ilike = use_ilike
     prepare.subtype_alias_suffix = subtype_alias_suffix
+    if keep_guid:
+        prepare.keep_guid_fields()
 
     cim_layers, unsupported = read_aprx(aprx, map_name) if aprx else ([], [])
     for name in unsupported:
@@ -971,6 +986,11 @@ def build_parser(
         action="store_true",
         help="subtype hints name the feature with the layer alias: 'oil discoveries', 'dry wells'",
     )
+    parser.add_argument(
+        "--keep-guid",
+        action="store_true",
+        help="keep GUID fields (left out by default, as in ArcGIS Pro); they are often join keys",
+    )
     parser.add_argument("--include", nargs="*", default=None, metavar="NAME")
     parser.add_argument("--exclude", nargs="*", default=None, metavar="NAME")
     parser.add_argument(
@@ -1023,6 +1043,7 @@ def read_layers(args, report: dict) -> list:
         max_values=args.max_values,
         use_ilike=args.use_ilike,
         subtype_alias_suffix=args.subtype_alias_suffix,
+        keep_guid=args.keep_guid,
         include=args.include,
         exclude=args.exclude,
         map_name=args.map_name,

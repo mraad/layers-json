@@ -739,6 +739,15 @@ class PrepareTool(CatalogBuilder):
         )
         subtype_alias_suffix.value = self.subtype_alias_suffix
 
+        keep_guid = arcpy.Parameter(
+            name="keep_guid",
+            displayName="Keep GUID fields (join keys)",
+            direction="Input",
+            datatype="GPBoolean",
+            parameterType="Optional",
+        )
+        keep_guid.value = False
+
         return [
             include_layer,
             exclude_layer,
@@ -748,6 +757,7 @@ class PrepareTool(CatalogBuilder):
             kb_path,
             use_ilike,
             subtype_alias_suffix,
+            keep_guid,
         ]
 
     def isLicensed(
@@ -1071,6 +1081,11 @@ class PrepareTool(CatalogBuilder):
             where_clause = None
         arcpy.AddMessage(f"{where_clause=}")
         counters = [Counter() for _ in columns]
+        # Cursors on a layer honor its selection; sample what the definition query
+        # selects (as the CLI and exporter do) and give the user's selection back.
+        selection = layer.getSelectionSet() if hasattr(layer, "getSelectionSet") else None
+        if selection:
+            layer.setSelectionSet([], "NEW")
         try:
             s_columns = [_.name for _ in columns] if columns else "*"
             with arcpy.da.SearchCursor(
@@ -1093,6 +1108,9 @@ class PrepareTool(CatalogBuilder):
                     arcpy.AddWarning(f"No records found in {layer_name}. Check the query definition.")
         except RuntimeError as e:
             arcpy.AddWarning(f"Search Error on {layer_name}. Runtime error {e}")
+        finally:
+            if selection:
+                layer.setSelectionSet(list(selection), "NEW")  # it returns a set
 
         self._add_values_hints(columns, counters)
 
@@ -1517,6 +1535,8 @@ class PrepareTool(CatalogBuilder):
         self.max_values = parameters[4].value
         self.use_ilike = parameters[6].value
         self.subtype_alias_suffix = bool(parameters[7].value)
+        if parameters[8].value:
+            self.keep_guid_fields()
         self._desc_layer_list(exclude_layers, include_layers)
 
     def execute(
