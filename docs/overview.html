@@ -6,7 +6,7 @@
 <title>layers-json overview</title>
 <style>
   :root { --fg: #1b1f24; --muted: #57606a; --line: #d0d7de; --code: #f3f4f6; --bg: #fff; }
-  body { font: 16px/1.55 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 16px; color: var(--fg); background: var(--bg); }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 16px; color: var(--fg); background: var(--bg); }
   h1, h2, h3 { line-height: 1.2; }
   h2 { margin-top: 2.4rem; border-bottom: 1px solid var(--line); padding-bottom: .2rem; }
   h3 { margin-top: 1.6rem; }
@@ -32,6 +32,7 @@
 
 <h1>layers-json</h1>
 <p>layers-json reads an ArcGIS Pro project. It writes the meaning of the data to files. A text-to-SQL assistant or a person can read these files without ArcGIS Pro.</p>
+<p>Last updated: 2026-11-30. Version 0.5.0.dev0.</p>
 <p>The ArcGIS Pro project file (<code>.aprx</code>) is the source of truth. Each output file comes from the project. Do not edit an output file. Change the project, then run the command again.</p>
 
 <h2>Contents</h2>
@@ -47,6 +48,7 @@
   <li><a href="#northsea">Example: NorthSea</a></li>
   <li><a href="#pods">Example: PODS_FirstPipe_2026</a></li>
   <li><a href="#smoke">Smoke test</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
   <li><a href="#limits">Limits</a></li>
 </ol>
 
@@ -111,6 +113,16 @@
   <li><b>Write the views.</b> <code>ossie.model_to_layers</code> writes <code>Layers.json</code>. <code>okf_from_aprx.render</code> writes the OKF pages. Both views prune the marked columns. The bundle also holds the full model.</li>
 </ol>
 <p>Layer aliases and hidden fields come from the map. Domains, subtypes, and field descriptions come from the data source.</p>
+
+<h3>3.1 Data source paths</h3>
+<p>The CIM data connection holds the path of a File Geodatabase as <code>DATABASE=&lt;path&gt;</code>. The reader resolves this path in <code>layers_from_aprx._resolve_workspace</code>.</p>
+<table>
+  <tr><th>Path in the project</th><th>Example</th><th>Result on macOS or Linux</th></tr>
+  <tr><td>Relative</td><td><code>DATABASE=.\NorthSea.gdb</code></td><td>The path relative to the project folder.</td></tr>
+  <tr><td>Absolute POSIX</td><td><code>DATABASE=/data/NorthSea.gdb</code></td><td>The same path.</td></tr>
+  <tr><td>Windows drive</td><td><code>DATABASE=Z:\GWorkspace\Ohio\OhioTGN.gdb</code></td><td>The reader removes the drive. It tries the rest of the path under the project folder and under each parent folder, nearest first. It uses the first path that exists. If no path exists, the layer is skipped with <code>cannot open Z:/...</code>.</td></tr>
+</table>
+<p>ArcGIS Pro on a Parallels VM saves Windows drive paths. Parallels maps <code>Z:</code> to the Mac home folder. The home folder is a parent of the project folder, so the reader finds the data. On Windows the reader uses the drive path as it is.</p>
 
 <figure>
 <svg id="f2" viewBox="0 0 640 340" role="img" aria-labelledby="f2t">
@@ -268,7 +280,7 @@
   <tr><td>Column with no sampled value</td><td><code>view: false</code>, <code>sampled: false</code></td><td>no</td><td>no</td><td>yes</td></tr>
   <tr><td>Geometry</td><td>none</td><td>as <code>stype</code></td><td>yes</td><td>yes</td></tr>
   <tr><td>Primary key (object ID)</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
-  <tr><td>Overlay computed field</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Overlay computed field</td><td><code>view: false</code></td><td>no (also no <code>temporal</code> that names it)</td><td>yes</td><td>yes</td></tr>
   <tr><td>Overlay dataset (not on the map)</td><td><code>view: false</code></td><td>no</td><td>yes</td><td>yes</td></tr>
   <tr><td>Layer with no sampled column</td><td><code>view: false</code>, <code>sampled: false</code></td><td>no</td><td>no</td><td>yes</td></tr>
   <tr><td>Skipped field</td><td>not in the model</td><td>no</td><td>no</td><td>no</td></tr>
@@ -287,7 +299,7 @@
 <div class="wrap">
 <table>
   <tr><th>Output</th><th>Command</th><th>Content</th></tr>
-  <tr><td><code>Layers.json</code></td><td><code>layers-json</code></td><td>A <code>layers</code> array. Each layer has a name, table name, alias, geometry type, display field, subtype, columns, hints, and source URI. Each column has a name, alias, type, ranges, coded values, sampled values, and query hints. An overlay valid time adds <code>temporal</code>. This file is the view <code>model_to_layers(model)</code>.</td></tr>
+  <tr><td><code>Layers.json</code></td><td><code>layers-json</code></td><td>A <code>layers</code> array. Each layer has a name, table name, alias, geometry type, display field, subtype, columns, hints, and source URI. Each column has a name, alias, type, ranges, coded values, sampled values, and query hints. An overlay valid time adds <code>temporal</code> when both of its fields are columns in the file. This file is the view <code>model_to_layers(model)</code>.</td></tr>
   <tr><td>Ossie model</td><td><code>layers-ossie</code></td><td>An <a href="https://github.com/apache/ossie">Apache Ossie</a> semantic model with the geo profile <code>0.1.0</code>. It holds all columns, valid time, units, keys, relationships, and the DuckDB facts.</td></tr>
   <tr><td>OKF bundle</td><td><code>layers-okf</code></td><td><code>index.md</code>, one <code>datasets/&lt;Table&gt;.md</code> page for each layer, <code>log.md</code>, <code>NAME.ossie.json</code>, and <code>references/skills/layers-json/SKILL.md</code>. The pages prune the same columns as <code>Layers.json</code>.</td></tr>
   <tr><td>DuckDB file</td><td><code>layers-duckdb</code>, <code>layers-duckdb-gdal</code></td><td>The rows and geometry of the project. The file also holds the facts about each table (<code>_layer_facts</code>).</td></tr>
@@ -382,6 +394,8 @@
   <li>The XML parser rejects DTD and entity declarations. It raises <code>ValueError</code> for malformed input.</li>
   <li>The writer saves each file atomically.</li>
   <li>The catalog keeps empty values and field order.</li>
+  <li><code>Layers.json</code> has no expressions. If a valid time names a field that the file does not carry (an overlay computed field or a pruned column), the file has no <code>temporal</code> for that layer. The model keeps the valid time.</li>
+  <li>A Windows drive path in the project is resolved under the project's parent folders (section 3.1).</li>
   <li><code>Layers.json</code> and the OKF pages prune columns that have no values. The model keeps them.</li>
   <li><code>model_to_layers(model)</code> is byte-identical to <code>catalog.Layers(pruned).dumps()</code>. The Pro toolbox writes the second form. A test checks that the two are equal.</li>
   <li><code>layers-json</code> imports <code>ossie</code> inside <code>main</code>. <code>ossie</code> imports the reader, so a module-level import makes a cycle.</li>
@@ -607,6 +621,16 @@ row_count: 2
   <li>Run one project:
 <pre>uv run python scripts/smoke_projects.py PODS_FirstPipe_2026</pre></li>
 </ol>
+<p>Settings of the smoke script:</p>
+<table>
+  <tr><th>Setting</th><th>Type</th><th>Default</th><th>Effect</th></tr>
+  <tr><td><code>NAME ...</code></td><td>arguments</td><td>NorthSea, ERGIS, Naperville, Ohio, PODS_FirstPipe_2026</td><td>The projects to run.</td></tr>
+  <tr><td><code>--projects</code></td><td>folder</td><td><code>~/Documents/ArcGIS/Projects</code></td><td>The folder that holds one folder for each project. The script finds <code>NAME/NAME.aprx</code> or <code>NAME/NAME/NAME.aprx</code>.</td></tr>
+  <tr><td><code>--out</code></td><td>folder</td><td><code>smoke-out</code></td><td>The output folder.</td></tr>
+  <tr><td><code>LAYERS_JSON_UPSTREAM</code></td><td>environment variable</td><td><code>../layers-json-0.4.2/.venv/bin/layers-json</code></td><td>The 0.4.2 command for the byte comparison of <code>Layers.json</code>.</td></tr>
+  <tr><td><code>OSSIE_HOME</code></td><td>environment variable</td><td><code>../ossie</code></td><td>The Apache Ossie checkout. Its validator checks each model.</td></tr>
+</table>
+<p>Each project needs a DuckDB file in its folder and an overlay in <code>examples/&lt;name&gt;/layers.overlay.json</code>.</p>
 <p class="note">The script needs the <code>mcp</code> extra. Without it, the script stops with <code>ModuleNotFoundError: No module named 'mcp'</code>.</p>
 
 <p>Results on 2026-11-30:</p>
@@ -643,9 +667,21 @@ row_count: 2
   <li>Ohio has no DuckDB export in the source project. Make it once with <code>layers-duckdb-gdal Ohio.aprx</code>.</li>
 </ul>
 
-<h2 id="limits">12. Limits</h2>
+<h2 id="trouble">12. Troubleshooting</h2>
+<table>
+  <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
+  <tr><td><code>skip (cannot open Z:/...)</code> for each layer</td><td>The project holds a Windows drive path. No parent folder of the project holds the same path.</td><td>Put the data at the same path under a parent folder of the project, for example your home folder.</td></tr>
+  <tr><td><code>skip (unsupported workspace): NAME</code></td><td>The layer comes from a web service or an SDE backend that is not PostgreSQL.</td><td>No fix. The reader reads only File Geodatabase and PostgreSQL.</td></tr>
+  <tr><td><code>layers-duckdb-gdal</code> stops with <code>No file geodatabase layers or tables found</code></td><td>The reader cannot open any layer of the project.</td><td>Run <code>layers-json inspect PROJECT.aprx</code>. Read the <code>skip</code> reason of each layer.</td></tr>
+  <tr><td><code>--check</code> exits with code 1</td><td>The files on disk are not equal to a new run.</td><td>Run the command again without <code>--check</code>.</td></tr>
+  <tr><td>The smoke script stops with <code>ModuleNotFoundError: No module named 'mcp'</code></td><td>The <code>mcp</code> extra is not installed.</td><td>Run <code>uv sync --extra dev --extra fgdb --extra duckdb --extra mcp</code>.</td></tr>
+  <tr><td><code>layers_json_identical_to_upstream</code> is false for all projects</td><td>The 0.4.2 command did not run. For example, its environment has no GDAL.</td><td>In <code>../layers-json-0.4.2</code>, run <code>uv sync --all-extras</code>.</td></tr>
+</table>
+
+<h2 id="limits">13. Limits</h2>
 <ul>
   <li>The off-Pro reader supports File Geodatabase and PostgreSQL. It skips other SDE backends and web services.</li>
+  <li>The drive-path rule works only when the drive root is a parent folder of the project. A drive that maps to a different folder is not found.</li>
   <li>The tests use ArcPy doubles. They do not prove native ArcGIS Pro behavior. <code>Layers.pyt</code> did not change.</li>
   <li>The Ossie geo profile has version <code>0.1.0</code>. It can change.</li>
   <li>A layer with an invalid table name now stops <code>layers-json</code>, also when all its columns are empty. Before, the reader pruned that layer before the name check.</li>
