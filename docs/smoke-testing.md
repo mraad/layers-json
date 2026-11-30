@@ -107,3 +107,26 @@ Verified in the running ArcGIS Pro 3.7.2 Python window with
 `site.ENABLE_USER_SITE == False`: imported all four Layers tools, ran PrepareTool
 on the current NorthSea map with three sampled rows per input, and generated a
 five-entry catalog in a temporary folder. Both DuckDB tools also imported.
+
+## Native parity run — 2026-11-30
+
+ArcGIS Pro 3.8.1 (ArcInfo) on the Parallels VM `Pro37`, run with `propy.bat`
+against the projects through the `Z:` share. PrepareTool ran headless on each
+map (`ArcGISProject("CURRENT")` replaced by the opened project and map). Its
+`Layers.json` was compared with the CLI output from `scripts/smoke_projects.py`.
+
+- NorthSea, ERGIS, Naperville, Ohio and PODS_FirstPipe_2026 match field for field.
+  Only `uri` differs (Windows path against macOS path). Naperville has 16 more
+  layers in Pro: the feature-service utility network layers that the GDAL reader
+  skips (`unsupported workspace`).
+- Fixed: PrepareTool sampled only a layer's saved selection (NorthSea Wells: 600 of
+  9,299 rows). It now clears the selection while it samples and restores it.
+- Fixed in the CLI: GUID/GlobalID types (OGR reads them as String) and the text of
+  Double domain codes. PODS: 561 to 522 columns; GUID keys also leave the model.
+  `--keep-guid` (Pro: "Keep GUID fields") keeps them: PODS 561 columns, 1,479
+  model fields, and the CLI matches the Pro tool with the option on too.
+- `layers-duckdb` exported a saved copy of every project (`saveACopy`) without error.
+  `--check` fails on Ohio and PODS: their `.duckdb` was written by DuckDB 2.0, and
+  Pro ships DuckDB 1.3.2, which cannot read it.
+- The run is read-only on the projects. ArcPy leaves no files; only the `.gdb`
+  folder times change (transient read locks).

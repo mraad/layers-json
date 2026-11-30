@@ -257,7 +257,7 @@
   <tr><td>3. Excluded name</td><td><code>exclude_names</code> (not case-sensitive)</td><td>Shape: <code>shape</code>, <code>shape_length</code>, <code>shape_area</code>, <code>shape__length</code>, <code>shape__area</code>, <code>st_area(shape)</code>, <code>st_perimeter(shape)</code>.<br>Editor tracking: <code>createdby</code>, <code>createddate</code>, <code>editedby</code>, <code>editeddate</code>, <code>modifiedby</code>, <code>modifieddate</code>, <code>created_by</code>, <code>created_date</code>, <code>created_user</code>, <code>edited_by</code>, <code>edited_date</code>, <code>last_edited_user</code>, <code>last_edited_date</code>, <code>modified_by</code>, <code>modified_date</code>.<br>Coordinates: <code>lon</code>, <code>lat</code>, <code>longitude</code>, <code>latitude</code>, <code>point_x</code>, <code>point_y</code>.</td></tr>
   <tr><td>4. System field</td><td><code>GDB_Items</code> definition of the feature class</td><td>The fields that the geodatabase manages</td></tr>
 </table>
-<p>The type <code>GlobalID</code> is not in <code>exclude_types</code>. Thus the reader keeps <code>globalid</code>. The type <code>oid</code> is in <code>exclude_types</code>. Thus the reader skips the object ID field as a column. The model adds the object ID field again as the primary key.</p>
+<p>OGR reads <code>GUID</code> and <code>GlobalID</code> fields as <code>String</code>. The reader reads their real types from the <code>GDB_Items</code> definition, as ArcPy does. The type <code>GUID</code> is in <code>exclude_types</code>. Thus the reader skips GUID fields, in <code>Layers.json</code> and in the model. The option <code>--keep-guid</code> (the Pro tool: <i>Keep GUID fields</i>) keeps them, for example the PODS join keys <code>pipeline_id</code> and <code>network_route_id</code>. The type <code>GlobalID</code> is not in <code>exclude_types</code>. Thus the reader keeps <code>globalid</code>. The type <code>oid</code> is in <code>exclude_types</code>. Thus the reader skips the object ID field as a column. The model adds the object ID field again as the primary key.</p>
 
 <h3>4.2 Sampling</h3>
 <ul>
@@ -265,6 +265,7 @@
   <li>The reader continues to read for each column that has no value yet. It stops when each column has a value or when the rows end.</li>
   <li>The reader applies the layer's definition query. If GDAL rejects the query, the reader writes a warning and samples all rows.</li>
   <li>Coded domain values and subtype values count as values. A column with a domain is not pruned.</li>
+  <li>A code of a <code>Double</code> or <code>Single</code> domain is written as a float, for example <code>0.0</code> and <code>5.563</code>. ArcPy writes the codes in this form. GDAL gives <code>0</code> and <code>5.5629999999999997</code>.</li>
   <li>The reader does not read geometry during sampling.</li>
 </ul>
 
@@ -637,9 +638,9 @@ row_count: 2
 <div class="wrap">
 <table>
   <tr><th></th><th>NorthSea</th><th>ERGIS</th><th>Naperville</th><th>Ohio</th><th>PODS</th></tr>
-  <tr><td>Layers / columns in <code>Layers.json</code></td><td>3 / 48</td><td>4 / 99</td><td>8 / 141</td><td>2 / 23</td><td>43 / 561</td></tr>
-  <tr><td>Model datasets / fields / relationships</td><td>3 / 54 / 4</td><td>4 / 110 / 4</td><td>8 / 263 / 0</td><td>2 / 29 / 0</td><td>43 / 1,479 / 0</td></tr>
-  <tr><td>Model fields not in <code>Layers.json</code></td><td>3</td><td>7</td><td>114</td><td>4</td><td>875</td></tr>
+  <tr><td>Layers / columns in <code>Layers.json</code></td><td>3 / 48</td><td>4 / 99</td><td>8 / 141</td><td>2 / 23</td><td>43 / 522</td></tr>
+  <tr><td>Model datasets / fields / relationships</td><td>3 / 54 / 4</td><td>4 / 110 / 4</td><td>8 / 263 / 0</td><td>2 / 29 / 0</td><td>43 / 1,215 / 0</td></tr>
+  <tr><td>Model fields not in <code>Layers.json</code></td><td>3</td><td>7</td><td>114</td><td>4</td><td>650</td></tr>
   <tr><td>OKF bundle files</td><td>7</td><td>8</td><td>12</td><td>6</td><td>47</td></tr>
   <tr><td><code>Layers.json</code> from the model = direct output</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>layers-json --check</code> exit</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>

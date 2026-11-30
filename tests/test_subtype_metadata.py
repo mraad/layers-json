@@ -165,3 +165,53 @@ def test_ogr_subtype_alias_suffix_matches_layer_alias():
             item,
         )
     assert column.hints == ["Use 'KIND = cast(0 as SMALLINT)' for 'dry well bores'."]
+
+
+def test_ogr_columns_match_arcpy_guid_types_and_float_domain_codes():
+    # OGR reads GUID/GlobalID as String and prints Double codes "%.17g" (PODS, Naperville).
+    from layers_json.layers_from_aprx import GdbItem, describe_columns
+
+    def ogr_field(name, domain=""):
+        return SimpleNamespace(
+            GetName=lambda: name, GetAlternativeName=lambda: "", GetDomainName=lambda: domain
+        )
+
+    fields = [ogr_field("unique_id"), ogr_field("GlobalID"), ogr_field("diameter", "Sizes")]
+    defn = SimpleNamespace(GetFieldCount=lambda: 3, GetFieldDefn=lambda i: fields[i])
+    layer = SimpleNamespace(GetLayerDefn=lambda: defn)
+    item = GdbItem(field_types={"unique_id": "Guid", "globalid": "GlobalID"})
+    codes = {"0": "Unknown", "5.5629999999999997": '5.563"'}
+    with (
+        patch("layers_json.layers_from_aprx.field_dtype", return_value="Double"),
+        patch("layers_json.layers_from_aprx._domain_values", return_value=(codes, [])),
+    ):
+        columns = describe_columns(
+            load_toolbox().PrepareTool(),
+            None,
+            layer,
+            SimpleNamespace(hidden=set(), aliases={}),
+            item,
+        )
+    assert [(c.name, c.dtype) for c in columns] == [
+        ("GlobalID", "GlobalID"),
+        ("diameter", "Double"),
+    ]
+    assert columns[1].keyval == {"0.0": "Unknown", "5.563": '5.563"'}
+    assert columns[1].hints[0] == "Use 'diameter = cast(0.0 as DOUBLE PRECISION)' for 'unknown'."
+
+
+def test_keep_guid_fields_catalogs_guid_join_keys():
+    from layers_json.layers_from_aprx import GdbItem, describe_columns
+
+    field = SimpleNamespace(
+        GetName=lambda: "pipeline_id", GetAlternativeName=lambda: "", GetDomainName=lambda: ""
+    )
+    defn = SimpleNamespace(GetFieldCount=lambda: 1, GetFieldDefn=lambda i: field)
+    layer = SimpleNamespace(GetLayerDefn=lambda: defn)
+    item = GdbItem(field_types={"pipeline_id": "Guid"})
+    prepare = load_toolbox().PrepareTool()
+    cim = SimpleNamespace(hidden=set(), aliases={})
+    assert describe_columns(prepare, None, layer, cim, item) == []
+    prepare.keep_guid_fields()
+    (column,) = describe_columns(prepare, None, layer, cim, item)
+    assert (column.name, column.dtype) == ("pipeline_id", "Guid")

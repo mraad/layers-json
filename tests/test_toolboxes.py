@@ -160,6 +160,37 @@ def test_local_sampling_avoids_count_and_objectid_slice(layers_toolbox) -> None:
     assert column.values == ["A", "B"]
 
 
+def test_local_sampling_ignores_and_restores_saved_selection(layers_toolbox) -> None:
+    # Pro cursors honor a layer's saved selection (NorthSea Wells: 600 of 9,299 rows).
+    selection, seen = {3, 7}, []
+
+    def select(oids, method):
+        assert isinstance(oids, list) and method == "NEW"
+        selection.clear()
+        selection.update(oids)
+
+    layer = types.SimpleNamespace(
+        definitionQuery="", getSelectionSet=lambda: set(selection), setSelectionSet=select
+    )
+
+    class Cursor:
+        def __enter__(self):
+            seen.append(set(selection))
+            return iter([("A",)])
+
+        def __exit__(self, *_args):
+            return False
+
+    tool = layers_toolbox.PrepareTool()
+    column = layers_toolbox.Column("status", "status", "String")
+    desc = types.SimpleNamespace(OIDFieldName="OBJECTID")
+    with patch.object(layers_toolbox.arcpy.da, "SearchCursor", return_value=Cursor(), create=True):
+        tool._desc_values(layer, "Places", desc, [column])
+
+    assert seen == [set()]
+    assert selection == {3, 7}
+
+
 def test_date_samples_do_not_generate_like_guidance(layers_toolbox) -> None:
     tool = layers_toolbox.PrepareTool()
     column = layers_toolbox.Column("observed_at", "observed at", "Date")

@@ -377,6 +377,10 @@ class CatalogBuilder:
         self._round_range = 7
         self.message = lambda text: None
 
+    def keep_guid_fields(self) -> None:
+        """Catalog GUID fields (often join keys, e.g. PODS ``pipeline_id``) as columns."""
+        self.exclude_types = tuple(t for t in self.exclude_types if t != "guid")
+
     def _esri_field_type_to_dtype(
         self,
         esri_field_type: str,

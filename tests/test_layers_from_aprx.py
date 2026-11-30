@@ -794,7 +794,13 @@ def test_main_requires_a_project_or_a_table(capsys) -> None:
 
 def test_read_gdb_items_skips_unused_datasets_and_parses_documentation_once(toolbox) -> None:
     """Unmapped feature classes must not have their Documentation XML parsed."""
-    wells_def = "<DEFeatureClassInfo><AliasName>wellbores</AliasName></DEFeatureClassInfo>"
+    wells_def = (
+        "<DEFeatureClassInfo><AliasName>wellbores</AliasName><GPFieldInfoExs>"
+        "<GPFieldInfoEx><Name>unique_id</Name><FieldType>esriFieldTypeGUID</FieldType></GPFieldInfoEx>"
+        "<GPFieldInfoEx><Name>GlobalID</Name><FieldType>esriFieldTypeGlobalID</FieldType></GPFieldInfoEx>"
+        "<GPFieldInfoEx><Name>Name</Name><FieldType>esriFieldTypeString</FieldType></GPFieldInfoEx>"
+        "</GPFieldInfoExs></DEFeatureClassInfo>"
+    )
     wells_doc = (
         "<metadata><idPurp>Offshore wells.</idPurp>"
         "<attr><attrlabl>DEPTH</attrlabl><attrdef>Measured depth.</attrdef></attr>"
@@ -843,6 +849,7 @@ def test_read_gdb_items_skips_unused_datasets_and_parses_documentation_once(tool
     assert set(items) == {"Wellbores"}
     assert items["Wellbores"].alias == "wellbores"
     assert items["Wellbores"].summary == "Offshore wells."
+    assert items["Wellbores"].field_types == {"unique_id": "Guid", "globalid": "GlobalID"}
     assert items["Wellbores"].column_infos["DEPTH"]["description"] == "Measured depth."
     assert ("NorthSea.gdb\\Other", "Documentation") not in reads
     assert ("NorthSea.gdb\\Wellbores", "Documentation") in reads
