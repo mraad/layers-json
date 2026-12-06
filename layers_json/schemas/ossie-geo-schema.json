@@ -412,7 +412,7 @@
           }
         },
         "valid_time": {
-          "description": "Fields bounding when each row is valid (valid time), half-open [start, end); a null value is an open bound",
+          "description": "Fields bounding when each row is valid (valid time), half-open [start, end) unless end_inclusive is true; a null value is an open bound",
           "oneOf": [
             {
               "type": "object",
@@ -424,6 +424,10 @@
                 "end": {
                   "type": "string",
                   "minLength": 1
+                },
+                "end_inclusive": {
+                  "type": "boolean",
+                  "description": "true: the end value is the last valid day (a Date field) or instant (a DateTime field). A consumer reads a Date end as end + 1 day and compares a DateTime end with <=. Absent or false: the end is exclusive."
                 }
               },
               "required": [

@@ -432,6 +432,8 @@ NEGATIVE = {
     "within_time without duration": ("schema", lambda m: _rel(m, 1)["temporal"].update(predicate="within_time")),
     "bad DE-9IM pattern": ("schema", lambda m: _rel(m, 0).update(spatial={"from_field": "geometry", "to_field": "geometry", "relate": "TTX"})),
     "half a valid time": ("schema", lambda m: _ds(m, "A").update(valid_time={"start": "t0"})),
+    "an instant with an included end": ("schema", lambda m: _ds(m, "A").update(valid_time={"instant": "t0", "end_inclusive": True})),
+    "end_inclusive that is not a flag": ("schema", lambda m: _ds(m, "A")["valid_time"].update(end_inclusive="yes")),
     "spatial type outside the vocabulary": ("schema", lambda m: _field(m, "B", "geometry")["dimension"]["spatial"].update(type="raster")),
     "spatial on a non-geometry field": ("check", lambda m: _rel(m, 0)["spatial"].update(from_field="k")),
     "relation to an unknown dataset": ("check", lambda m: _rel(m, 0).update(to="Z")),
@@ -443,6 +445,7 @@ NEGATIVE = {
     "profile code without label": ("check", lambda m: _set_geo(m, {"codes": [{"value": "1"}]})),
     "profile unknown key": ("check", lambda m: _set_geo(m, {"colour": "red"})),
     "primary key that is not a field": ("check", lambda m: _ds(m, "A").update(primary_key=["nope"])),
+    "a metric with the name of a field": ("check", lambda m: _ds(m, "A").update(metrics=[{"name": "k", "expression": {"sql": "COUNT(*)"}}])),
     "dataset profile with a bad extent": ("check", lambda m: ossie._set_ext(_ds(m, "A"), ossie.GEO, extent=[1, 2])),
     "another profile name": ("check", lambda m: ossie._set_ext(m, ossie.GEO, profile="geo")),
     "spatial index on no field": ("check", lambda m: ossie._set_ext(_ds(m, "B"), ossie.GEO, spatial_index={"type": "h3", "field": "h"})),
@@ -472,6 +475,14 @@ def test_layers_json_leaves_out_a_valid_time_on_a_field_it_does_not_carry() -> N
     ossie._set_ext(t0, ossie.ESRI, view=False)
     assert ossie.validate(model) == []
     assert "temporal" not in ossie.model_to_layers(model)["layers"][0]
+
+
+def test_a_valid_time_can_include_its_end() -> None:
+    """``end_inclusive`` is a flag beside the two fields: it passes the checks and reaches Layers.json."""
+    valid = {"start": "t0", "end": "t1", "end_inclusive": True}
+    model = ossie.layers_to_model(tiny(), "tiny", "db.main", 4326, {"A": valid}, [])
+    assert ossie.validate(model) == []
+    assert ossie.model_to_layers(model)["layers"][0]["temporal"] == valid
 
 
 @pytest.mark.parametrize("case", NEGATIVE)
