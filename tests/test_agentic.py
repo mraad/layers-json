@@ -336,7 +336,7 @@ def test_an_overlay_dataset_declares_its_spatial_index(project: Path, tmp_path: 
     cells = {
         "name": "cells",
         "source": "survey.main.cells",
-        "fields": [{"name": "h3", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "h3"}]},
+        "fields": [{"name": "h3", "expression": {"sql": "h3"},
                     "datatype": "Integer"}],
         "spatial_index": {"type": "h3", "field": "h3", "resolution": 9},
     }  # fmt: skip
@@ -414,9 +414,9 @@ def _field(m, ds, name):
 
 def _set_geo(m, data):
     entry = next(
-        e for e in _field(m, "A", "k")["custom_extensions"] if e["vendor_name"] == ossie.GEO
+        e for e in _field(m, "A", "k")["nonportable_extensions"] if e["vendor_name"] == ossie.GEO
     )
-    entry["data"] = json.dumps(data)
+    entry["data"] = data
 
 
 def _rel(m, i):

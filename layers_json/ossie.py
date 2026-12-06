@@ -25,6 +25,7 @@ OKF pages leave out the same columns and keep the key and authored fields.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -36,7 +37,7 @@ from layers_json import layers_from_aprx as reader
 from layers_json import overlay
 from layers_json.duckdb_export import GEOMETRY, quote, read_facts, table_facts
 
-VERSION = "0.2.0.dev0"  # the Ossie version the model declares
+VERSION = "0.3.0.dev0"  # the Ossie version the model declares
 # The geo core keys are a proposal to Ossie (#69/#114): models say which profile they use.
 PROFILE = {"profile": "ossie-geo", "version": "0.1.0"}
 ARCGIS, GEO = "ARCGIS", "OSSIE_GEO"
@@ -97,19 +98,15 @@ COLUMN_KEYS = {"name", "alias", "dtype", "utype", "minmax", "keyval", "hints", "
 # ---------------------------------------------------------------------------
 def _ext(obj: dict, vendor: str) -> dict | None:
     """The parsed data of ``obj``'s extension entry for ``vendor``, or None."""
-    for entry in obj.get("custom_extensions") or []:
+    for entry in obj.get("nonportable_extensions") or []:
         if entry["vendor_name"] == vendor:
-            return json.loads(entry["data"])
+            return entry["data"]
     return None
 
 
 def _with_ext(obj: dict, **by_vendor: dict) -> dict:
-    exts = [
-        {"vendor_name": v, "data": json.dumps(d, ensure_ascii=False)}
-        for v, d in by_vendor.items()
-        if d
-    ]
-    return obj | ({"custom_extensions": exts} if exts else {})
+    exts = [{"vendor_name": v, "data": copy.deepcopy(d)} for v, d in by_vendor.items() if d]
+    return obj | ({"nonportable_extensions": exts} if exts else {})
 
 
 def _set_ext(obj: dict, vendor: str, **data: Any) -> None:
@@ -117,12 +114,22 @@ def _set_ext(obj: dict, vendor: str, **data: Any) -> None:
     data = {k: v for k, v in data.items() if v is not None}
     if not data:
         return
-    exts = obj.setdefault("custom_extensions", [])
+    exts = obj.setdefault("nonportable_extensions", [])
     for entry in exts:
         if entry["vendor_name"] == vendor:
-            entry["data"] = json.dumps(json.loads(entry["data"]) | data, ensure_ascii=False)
+            entry["data"] |= copy.deepcopy(data)
             return
-    exts.append({"vendor_name": vendor, "data": json.dumps(data, ensure_ascii=False)})
+    exts.append({"vendor_name": vendor, "data": copy.deepcopy(data)})
+
+
+def _cardinality(rel: dict) -> dict:
+    """A predicate relationship (no key columns) is many-to-many; Ossie reads an absent
+    cardinality as ManyToOne, so the model states it."""
+    if "from_columns" in rel or "cardinality" in rel:
+        return rel
+    keys = list(rel)
+    at = keys.index("to") + 1 if "to" in keys else len(keys)
+    return dict(list(rel.items())[:at] + [("cardinality", "ManyToMany")] + list(rel.items())[at:])
 
 
 def _first(obj: dict, *keys: str) -> dict:
@@ -157,7 +164,7 @@ def _ai(alias: str, hints: list[str], values: list[str] | None = None) -> dict:
 
 
 def _expr(expression: str) -> dict:
-    return {"dialects": [{"dialect": "ANSI_SQL", "expression": expression}]}
+    return {"sql": expression}
 
 
 def _unknown(obj: dict, known: set[str], what: str) -> None:
@@ -246,7 +253,7 @@ def layers_to_model(
         ],
     }
     if relations:
-        model["relationships"] = relations
+        model["relationships"] = [_cardinality(r) for r in relations]
     return _with_ext(model, **{ARCGIS: {"source_prefix": source} if source else {}, GEO: PROFILE})
 
 
@@ -606,7 +613,7 @@ def apply_overlay(model: dict, authored: dict) -> None:
         _set_ext(extra, GEO, spatial_index=index)
         model["datasets"].append(extra)
     if relationships := authored.get("relationships"):
-        model.setdefault("relationships", []).extend(relationships)
+        model.setdefault("relationships", []).extend(_cardinality(r) for r in relationships)
 
 
 def build_model(
