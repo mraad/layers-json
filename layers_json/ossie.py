@@ -6,7 +6,7 @@ core proposed in ossie-okf-layers (discussions #69 and #114), versioned as such 
 Ossie accepts or changes it:
 
 * a ``Geometry`` field with ``dimension.spatial {type, multi, srid}``;
-* dataset ``valid_time {start, end} | {instant}``;
+* dataset ``valid_time {start, end, end_inclusive?} | {instant}``;
 * relationships joined by key columns, a spatial predicate or a temporal predicate.
 
 Field codes, ranges, units, domain kind, provenance and observed statistics travel in
@@ -303,6 +303,11 @@ def _stype(geometry: dict | None) -> str:
     return by_shape[shape]
 
 
+def _valid_fields(valid_time: dict) -> set[str]:
+    """The field names of a valid time; ``end_inclusive`` is a flag, not a field."""
+    return {v for k, v in valid_time.items() if k != "end_inclusive"}
+
+
 def model_to_layers(model: dict) -> dict:
     """Layers.json regenerated from the model, in the key order of ``Layer.to_dict``."""
     if (
@@ -342,7 +347,7 @@ def model_to_layers(model: dict) -> dict:
         }
         # Layers.json has no expressions: a valid time on a computed field stays in the model
         names = {c["name"] for c in lay["columns"]}
-        if "valid_time" in ds and set(ds["valid_time"].values()) <= names:
+        if "valid_time" in ds and _valid_fields(ds["valid_time"]) <= names:
             lay["temporal"] = ds["valid_time"]
         layers.append(lay)
     return {"layers": layers}
@@ -398,10 +403,15 @@ def check(model: dict) -> list[str]:
                     f"{n}.{f['name']}: {GEO} {e.message}" for e in profile["field"].iter_errors(geo)
                 ]
         for role, name in (ds.get("valid_time") or {}).items():
+            if role == "end_inclusive":
+                continue
             if fields[n].get(name, {}).get("datatype") not in TEMPORAL:
                 errors.append(
                     f"{n}: valid_time.{role} {name!r} is not a Date, DateTime or DateTimeTz field"
                 )
+        for metric in ds.get("metrics", []):  # one name, one meaning in an expression
+            if metric["name"] in fields[n]:
+                errors.append(f"{n}: metric {metric['name']!r} has the name of a field")
         keys = ([ds["primary_key"]] if "primary_key" in ds else []) + ds.get("unique_keys", [])
         for key in keys:
             if missing := [c for c in key if c not in fields[n]]:

@@ -357,7 +357,8 @@ def concept(
     line = ", ".join(facts) + ".[^model]"
     if valid := ds.get("valid_time"):
         line += (
-            f" Valid time: `{valid['start']}` to `{valid['end']}`."
+            f" Valid time: `{valid['start']}` to `{valid['end']}`"
+            + (" (the end is included)." if valid.get("end_inclusive") else ".")
             if "start" in valid
             else f" Valid at `{valid['instant']}`."
         )
