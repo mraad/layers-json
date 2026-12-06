@@ -459,6 +459,12 @@ def test_the_tiny_model_is_valid_and_round_trips() -> None:
     assert view == tiny()
 
 
+def test_a_model_of_another_ossie_version_is_refused() -> None:
+    """A 0.2 model keeps the view flags in ``custom_extensions``; reading it would show hidden fields."""
+    with pytest.raises(ValueError, match="0.2.0.dev0"):
+        ossie.model_to_layers(tiny_model() | {"version": "0.2.0.dev0"})
+
+
 def test_layers_json_leaves_out_a_valid_time_on_a_field_it_does_not_carry() -> None:
     # An overlay computed field (CAST(text AS DATE)) is in the model, not in Layers.json.
     model = tiny_model()

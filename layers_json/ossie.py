@@ -305,6 +305,13 @@ def _stype(geometry: dict | None) -> str:
 
 def model_to_layers(model: dict) -> dict:
     """Layers.json regenerated from the model, in the key order of ``Layer.to_dict``."""
+    if (
+        model.get("version") != VERSION
+    ):  # another version keeps its extensions elsewhere: no silent loss
+        raise ValueError(
+            f"the model declares Ossie {model.get('version')!r}; this reader takes {VERSION}. "
+            "Write the model again from Layers.json."
+        )
     prefix = (_ext(model, ESRI) or {}).get("source_prefix")
     layers = []
     for ds in model["datasets"]:
