@@ -412,7 +412,7 @@
           }
         },
         "valid_time": {
-          "description": "Fields bounding when each row is valid (valid time); a null value is an open bound",
+          "description": "Fields bounding when each row is valid (valid time), half-open [start, end); a null value is an open bound",
           "oneOf": [
             {
               "type": "object",

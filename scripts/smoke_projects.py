@@ -120,7 +120,7 @@ def recorded_facts(ddb: Path, model: dict) -> dict:
     pending = []
     for ds in model["datasets"]:
         geo = ossie._ext(ds, ossie.GEO) or {}
-        if "row_count" not in geo or not (ossie._ext(ds, ossie.ARCGIS) or {}).get("uri"):
+        if "row_count" not in geo or not (ossie._ext(ds, ossie.ESRI) or {}).get("uri"):
             continue
         table = tables[ds["source"].rsplit(".", 1)[-1].casefold()]
         duckdb_export.write_facts(con, table, duckdb_export.table_facts(con, table, catalog="src"))
@@ -223,14 +223,14 @@ def smoke(name: str, root: Path, out: Path) -> dict:
         [],
     )
     for ds in model["datasets"]:
-        arcgis, geo = ossie._ext(ds, ossie.ARCGIS) or {}, ossie._ext(ds, ossie.GEO) or {}
+        arcgis, geo = ossie._ext(ds, ossie.ESRI) or {}, ossie._ext(ds, ossie.GEO) or {}
         if arcgis.get("view") is False and "uri" not in arcgis:
             continue  # an overlay dataset
         datasets.append(ds["name"])
         for f in ds["fields"]:
             if f.get("datatype") == "Geometry":
                 srids.add(f["dimension"]["spatial"].get("srid"))
-            hidden += (ossie._ext(f, ossie.ARCGIS) or {}).get("view") is False
+            hidden += (ossie._ext(f, ossie.ESRI) or {}).get("view") is False
         uri_srids[str(arcgis.get("uri_srid"))] = uri_srids.get(str(arcgis.get("uri_srid")), 0) + 1
         keys[",".join(ds.get("primary_key") or [])] = (
             keys.get(",".join(ds.get("primary_key") or []), 0) + 1
