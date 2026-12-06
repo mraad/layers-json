@@ -178,8 +178,8 @@ layers-ossie /data/NorthSea/NorthSea.aprx --ddb /data/NorthSea/NorthSea.ddb -o .
 
 Writes `NorthSea.ossie.json`: an [Apache Ossie](https://github.com/apache/ossie) semantic
 model using the geo core proposed in Ossie discussions #69 and #114 (a `Geometry`
-field with `dimension.spatial`, dataset `valid_time`, spatial and temporal
-relationships), versioned `0.2.0.dev0` until Ossie settles it. The model says so: its
+field with `dimension.spatial`, dataset `valid_time` (half-open, `[start, end)`), spatial and temporal
+relationships, `cardinality: ManyToMany` when they have no key columns), on Ossie `0.3.0.dev0`, until Ossie settles it. The model says so: its
 `OSSIE_GEO` extension carries `{"profile": "ossie-geo", "version": "0.1.0"}`. `--ddb`
 points the model at the DuckDB export: its `sp_ref` gives the SRID, its declared keys
 the `primary_key`, and the facts `layers-duckdb` recorded at export (`_layer_facts`), or
@@ -187,7 +187,7 @@ else one scan per table, the row counts, extents and column statistics. A map la
 database does not hold as the map shows it (a missing table, or another row count than
 the layer's definition query selects) is a warning, on stderr and in the `--json` report.
 Codes, ranges, units and statistics travel in the `OSSIE_GEO` extension
-(`layers_json/schemas/geo-profile.schema.json`); what only ArcGIS needs stays in `ARCGIS`.
+(`layers_json/schemas/geo-profile.schema.json`); what only ArcGIS needs stays in `ESRI`.
 Layers.json is a view of the model: `layers_json.ossie.model_to_layers` regenerates
 it byte for byte, and `layers_json.layers.Layers.load` reads either file.
 

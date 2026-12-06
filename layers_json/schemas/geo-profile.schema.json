@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/apache/ossie/profiles/geo-profile.schema.json",
   "title": "Ossie geo profile",
-  "description": "The JSON `data` of a `custom_extensions` entry with `vendor_name: OSSIE_GEO`: `#/$defs/model` on the model, `#/$defs/field` on a field, `#/$defs/dataset` on a dataset. Vendor-neutral facts about the database the model points at; a candidate for the core spec.",
+  "description": "The `data` object of a `nonportable_extensions` entry with `vendor_name: OSSIE_GEO`: `#/$defs/model` on the model, `#/$defs/field` on a field, `#/$defs/dataset` on a dataset. Vendor-neutral facts about the database the model points at; a candidate for the core spec.",
   "$defs": {
     "model": {
       "type": "object",

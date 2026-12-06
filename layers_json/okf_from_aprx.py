@@ -224,7 +224,7 @@ def _kind(field: dict) -> str:
         return f"{spatial['type']} geometry" + (
             f", EPSG:{spatial['srid']}" if "srid" in spatial else ""
         )
-    arcgis = ossie._ext(field, ossie.ARCGIS) or {}
+    arcgis = ossie._ext(field, ossie.ESRI) or {}
     unit = (ossie._ext(field, ossie.GEO) or {}).get("unit")
     kind = arcgis.get("dtype") or field.get("datatype", "")
     return kind + (f" ({unit})" if unit else "")
@@ -304,7 +304,7 @@ def concept(
     kept: list[tuple[str, object]],
 ) -> str:
     """One OKF concept document for one dataset of the model."""
-    arcgis = ossie._ext(ds, ossie.ARCGIS) or {}
+    arcgis = ossie._ext(ds, ossie.ESRI) or {}
     geo = ossie._ext(ds, ossie.GEO) or {}
     geometry = _geometry(ds)
     spatial = geometry["dimension"]["spatial"] if geometry else None
@@ -326,7 +326,7 @@ def concept(
         sources += [source("gdb", Path(uri).parent, store_title)]
     if uri:
         sources.append(source("aprx", aprx, f"ArcGIS project {aprx.name}"))
-    prefix = (ossie._ext(model, ossie.ARCGIS) or {}).get("source_prefix")
+    prefix = (ossie._ext(model, ossie.ESRI) or {}).get("source_prefix")
     head = [
         ("type", "Ossie Dataset"),
         ("title", ds["name"]),
@@ -598,7 +598,7 @@ def render(
         kept: list[tuple[str, object]] = [
             (k, Raw(old[k])) for k in KEPT if k in old and (same or k == "status")
         ]
-        uri = (ossie._ext(ds, ossie.ARCGIS) or {}).get("uri", "")
+        uri = (ossie._ext(ds, ossie.ESRI) or {}).get("uri", "")
         if fresh_days is not None and "stale_after" not in dict(kept) and uri:
             try:
                 mtime = Path(uri).parent.stat().st_mtime

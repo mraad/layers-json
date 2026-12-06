@@ -11,13 +11,13 @@ Ossie accepts or changes it:
 
 Field codes, ranges, units, domain kind, provenance and observed statistics travel in
 the vendor-neutral ``OSSIE_GEO`` extension (``schemas/geo-profile.schema.json``). What
-only ArcGIS needs stays in ``ARCGIS``, including what describes the File GDB rather
+only ArcGIS needs stays in ``ESRI``, including what describes the File GDB rather
 than the database the model points at (``uri_srid``, ``count``, ``extent``).
 
 ``srid``, ``primary_key`` and the observed statistics describe that database: with
 ``--ddb`` they are read from the DuckDB export (``sp_ref``, declared keys, one scan per
 table). Fields and datasets Layers.json does not carry (unsampled columns, the key,
-computed fields, overlay datasets) are marked ``ARCGIS {"view": false}``;
+computed fields, overlay datasets) are marked ``ESRI {"view": false}``;
 ``model_to_layers`` leaves them out and regenerates Layers.json byte for byte. What
 pruning drops (unsampled columns, layers with none) is also ``"sampled": false``, so the
 OKF pages leave out the same columns and keep the key and authored fields.
@@ -25,6 +25,7 @@ OKF pages leave out the same columns and keep the key and authored fields.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -36,13 +37,13 @@ from layers_json import layers_from_aprx as reader
 from layers_json import overlay
 from layers_json.duckdb_export import GEOMETRY, quote, read_facts, table_facts
 
-VERSION = "0.2.0.dev0"  # the Ossie version the model declares
+VERSION = "0.3.0.dev0"  # the Ossie version the model declares
 # The geo core keys are a proposal to Ossie (#69/#114): models say which profile they use.
 PROFILE = {"profile": "ossie-geo", "version": "0.1.0"}
-ARCGIS, GEO = "ARCGIS", "OSSIE_GEO"
+ESRI, GEO = "ESRI", "OSSIE_GEO"
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
 
-# Layers.json dtype -> Ossie DataType, and the default way back; anything else is kept in ARCGIS
+# Layers.json dtype -> Ossie DataType, and the default way back; anything else is kept in ESRI
 DATATYPE = {
     "String": "String",
     "SmallInteger": "Integer",
@@ -97,19 +98,15 @@ COLUMN_KEYS = {"name", "alias", "dtype", "utype", "minmax", "keyval", "hints", "
 # ---------------------------------------------------------------------------
 def _ext(obj: dict, vendor: str) -> dict | None:
     """The parsed data of ``obj``'s extension entry for ``vendor``, or None."""
-    for entry in obj.get("custom_extensions") or []:
+    for entry in obj.get("nonportable_extensions") or []:
         if entry["vendor_name"] == vendor:
-            return json.loads(entry["data"])
+            return entry["data"]
     return None
 
 
 def _with_ext(obj: dict, **by_vendor: dict) -> dict:
-    exts = [
-        {"vendor_name": v, "data": json.dumps(d, ensure_ascii=False)}
-        for v, d in by_vendor.items()
-        if d
-    ]
-    return obj | ({"custom_extensions": exts} if exts else {})
+    exts = [{"vendor_name": v, "data": copy.deepcopy(d)} for v, d in by_vendor.items() if d]
+    return obj | ({"nonportable_extensions": exts} if exts else {})
 
 
 def _set_ext(obj: dict, vendor: str, **data: Any) -> None:
@@ -117,12 +114,22 @@ def _set_ext(obj: dict, vendor: str, **data: Any) -> None:
     data = {k: v for k, v in data.items() if v is not None}
     if not data:
         return
-    exts = obj.setdefault("custom_extensions", [])
+    exts = obj.setdefault("nonportable_extensions", [])
     for entry in exts:
         if entry["vendor_name"] == vendor:
-            entry["data"] = json.dumps(json.loads(entry["data"]) | data, ensure_ascii=False)
+            entry["data"] |= copy.deepcopy(data)
             return
-    exts.append({"vendor_name": vendor, "data": json.dumps(data, ensure_ascii=False)})
+    exts.append({"vendor_name": vendor, "data": copy.deepcopy(data)})
+
+
+def _cardinality(rel: dict) -> dict:
+    """A predicate relationship (no key columns) is many-to-many; Ossie reads an absent
+    cardinality as ManyToOne, so the model states it."""
+    if "from_columns" in rel or "cardinality" in rel:
+        return rel
+    keys = list(rel)
+    at = keys.index("to") + 1 if "to" in keys else len(keys)
+    return dict(list(rel.items())[:at] + [("cardinality", "ManyToMany")] + list(rel.items())[at:])
 
 
 def _first(obj: dict, *keys: str) -> dict:
@@ -131,12 +138,12 @@ def _first(obj: dict, *keys: str) -> dict:
 
 
 def _in_view(obj: dict) -> bool:
-    return (_ext(obj, ARCGIS) or {}).get("view", True)
+    return (_ext(obj, ESRI) or {}).get("view", True)
 
 
 def _sampled(obj: dict) -> bool:
     """False for what pruning drops: a column with no sampled values, a layer with none."""
-    return (_ext(obj, ARCGIS) or {}).get("sampled", True)
+    return (_ext(obj, ESRI) or {}).get("sampled", True)
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +164,7 @@ def _ai(alias: str, hints: list[str], values: list[str] | None = None) -> dict:
 
 
 def _expr(expression: str) -> dict:
-    return {"dialects": [{"dialect": "ANSI_SQL", "expression": expression}]}
+    return {"sql": expression}
 
 
 def _unknown(obj: dict, known: set[str], what: str) -> None:
@@ -181,7 +188,7 @@ def _field(col: dict) -> dict:
     if ai := _ai(col["alias"], col["hints"], col.get("values")):
         field["ai_context"] = ai
     arcgis = {} if NATIVE.get(datatype) == col["dtype"] else {"dtype": col["dtype"]}
-    return _with_ext(field, **{GEO: geo, ARCGIS: arcgis})
+    return _with_ext(field, **{GEO: geo, ESRI: arcgis})
 
 
 def _geometry_field(lay: dict, wkid: int | None) -> dict:
@@ -196,7 +203,7 @@ def _geometry_field(lay: dict, wkid: int | None) -> dict:
         "dimension": {"spatial": spatial},
     }
     # which of the two keys Layers.json stated, so the view states them again
-    return _with_ext(field, **{ARCGIS: {k: True for k in ("geom_column", "geom_srid") if k in lay}})
+    return _with_ext(field, **{ESRI: {k: True for k in ("geom_column", "geom_srid") if k in lay}})
 
 
 def _dataset(lay: dict, prefix: str, wkid: int | None, valid_time: dict | None) -> dict:
@@ -218,7 +225,7 @@ def _dataset(lay: dict, prefix: str, wkid: int | None, valid_time: dict | None) 
         for k, v in (("display_field", "display"), ("subtype_field", "subtype"))
         if lay[v] is not None
     }
-    return _with_ext(ds, **{ARCGIS: arcgis})
+    return _with_ext(ds, **{ESRI: arcgis})
 
 
 def layers_to_model(
@@ -246,8 +253,8 @@ def layers_to_model(
         ],
     }
     if relations:
-        model["relationships"] = relations
-    return _with_ext(model, **{ARCGIS: {"source_prefix": source} if source else {}, GEO: PROFILE})
+        model["relationships"] = [_cardinality(r) for r in relations]
+    return _with_ext(model, **{ESRI: {"source_prefix": source} if source else {}, GEO: PROFILE})
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +274,7 @@ def _hints(ai: dict) -> list[str]:
 
 
 def _column(field: dict) -> dict:
-    arcgis, geo, ai = _ext(field, ARCGIS) or {}, _ext(field, GEO) or {}, _context(field)
+    arcgis, geo, ai = _ext(field, ESRI) or {}, _ext(field, GEO) or {}, _context(field)
     return {
         "name": field["name"],
         "alias": _alias(ai),
@@ -298,19 +305,26 @@ def _stype(geometry: dict | None) -> str:
 
 def model_to_layers(model: dict) -> dict:
     """Layers.json regenerated from the model, in the key order of ``Layer.to_dict``."""
-    prefix = (_ext(model, ARCGIS) or {}).get("source_prefix")
+    if (
+        model.get("version") != VERSION
+    ):  # another version keeps its extensions elsewhere: no silent loss
+        raise ValueError(
+            f"the model declares Ossie {model.get('version')!r}; this reader takes {VERSION}. "
+            "Write the model again from Layers.json."
+        )
+    prefix = (_ext(model, ESRI) or {}).get("source_prefix")
     layers = []
     for ds in model["datasets"]:
         if not _in_view(ds):
             continue
-        arcgis, ai = _ext(ds, ARCGIS) or {}, _context(ds)
+        arcgis, ai = _ext(ds, ESRI) or {}, _context(ds)
         geometry = next(
             (f for f in ds.get("fields", []) if "spatial" in (f.get("dimension") or {})), None
         )
         lay: dict[str, Any] = {"name": ds["name"]}
         if not arcgis.get("service"):
             lay["table_name"] = ds["source"].removeprefix(f"{prefix}.") if prefix else ds["source"]
-        stated = (_ext(geometry, ARCGIS) or {}) if geometry else {}
+        stated = (_ext(geometry, ESRI) or {}) if geometry else {}
         if geometry and stated.get("geom_column"):
             lay["geom_column"] = geometry["name"]
         if geometry and stated.get("geom_srid"):
@@ -536,7 +550,7 @@ def _enrich(ds: dict, layer, srid: int | None, db: dict | None) -> dict:
         stats = (db or {}).get("columns", {}).get(column.name)
         _set_ext(field, GEO, domain=column.domain, stats=stats)
         if not column.values:  # pruned from Layers.json and the OKF pages (F5)
-            _set_ext(field, ARCGIS, view=False, sampled=False)
+            _set_ext(field, ESRI, view=False, sampled=False)
         fields[column.name] = _first(field, "name", "description")
     ds["fields"] = [fields[f["name"]] for f in ds["fields"]]
 
@@ -554,7 +568,7 @@ def _enrich(ds: dict, layer, srid: int | None, db: dict | None) -> dict:
                     0,
                     _with_ext(
                         {"name": name, "expression": _expr(name), "datatype": "Integer"},
-                        **{ARCGIS: {"view": False}},
+                        **{ESRI: {"view": False}},
                     ),
                 )
         ds["primary_key"] = key
@@ -562,7 +576,7 @@ def _enrich(ds: dict, layer, srid: int | None, db: dict | None) -> dict:
         ds["description"] = layer.summary
     _set_ext(
         ds,
-        ARCGIS,
+        ESRI,
         uri_srid=layer.srid,
         has_z=layer.has_z,
         count=layer.count,
@@ -588,7 +602,7 @@ def apply_overlay(model: dict, authored: dict) -> None:
                 raise ValueError(f"overlay: {name}.fields entries need a name and an expression")
             field = {"name": spec["name"], "expression": _expr(spec["expression"])}
             field |= {k: spec[k] for k in ("datatype", "description") if k in spec}
-            ds["fields"].append(_with_ext(field, **{ARCGIS: {"view": False}}))
+            ds["fields"].append(_with_ext(field, **{ESRI: {"view": False}}))
         for key in ("valid_time", "primary_key", "unique_keys"):
             if key in entry:
                 ds[key] = entry[key]
@@ -602,11 +616,11 @@ def apply_overlay(model: dict, authored: dict) -> None:
     for extra in authored.get("datasets", []):
         extra = dict(extra)
         index = extra.pop("spatial_index", None)
-        _set_ext(extra, ARCGIS, view=False)
+        _set_ext(extra, ESRI, view=False)
         _set_ext(extra, GEO, spatial_index=index)
         model["datasets"].append(extra)
     if relationships := authored.get("relationships"):
-        model.setdefault("relationships", []).extend(relationships)
+        model.setdefault("relationships", []).extend(_cardinality(r) for r in relationships)
 
 
 def build_model(
@@ -677,7 +691,7 @@ def export_warnings(model: dict, database: str) -> list[str]:
     """Map layers the database does not hold as the map shows them."""
     found = []
     for ds in model["datasets"]:
-        arcgis, geo = _ext(ds, ARCGIS) or {}, _ext(ds, GEO) or {}
+        arcgis, geo = _ext(ds, ESRI) or {}, _ext(ds, GEO) or {}
         if not arcgis.get("uri"):  # an overlay dataset: not on the map
             continue
         if "row_count" not in geo:

@@ -205,10 +205,10 @@ def test_the_model_is_valid_and_its_view_is_layers_json(project: Path, tmp_path:
     geometry = next(f for f in wells["fields"] if f["datatype"] == "Geometry")
     assert geometry["dimension"]["spatial"] == {"type": "point", "multi": False, "srid": 4326}
     notes = next(f for f in wells["fields"] if f["name"] == "notes")
-    assert ossie._ext(notes, ossie.ARCGIS) == {"view": False, "sampled": False}
+    assert ossie._ext(notes, ossie.ESRI) == {"view": False, "sampled": False}
     status = next(f for f in wells["fields"] if f["name"] == "status")
     assert status["ai_context"]["match"] == "upper"
-    assert ossie._ext(wells, ossie.ARCGIS)["count"] == 2
+    assert ossie._ext(wells, ossie.ESRI)["count"] == 2
 
 
 def test_the_ddb_supplies_srid_keys_and_observed_facts(project: Path, ddb: Path) -> None:
@@ -291,7 +291,7 @@ def test_writers_warn_when_the_data_holds_values_its_codes_do_not_name() -> None
             "datasets": [
                 ossie._with_ext(
                     {"name": "Wells", "source": "NorthSea.main.Wells", "fields": [field]},
-                    **{ossie.ARCGIS: {"uri": "x.gdb/Wells"}, ossie.GEO: {"row_count": 7}},
+                    **{ossie.ESRI: {"uri": "x.gdb/Wells"}, ossie.GEO: {"row_count": 7}},
                 )
             ]
         }
@@ -320,7 +320,7 @@ def test_a_numeric_domain_matches_codes_by_value() -> None:
             "datasets": [
                 ossie._with_ext(
                     {"name": "PIPE SEGMENT", "source": "PODS.main.PIPE_SEGMENT", "fields": [field]},
-                    **{ossie.ARCGIS: {"uri": "x.gdb/PIPE_SEGMENT"}, ossie.GEO: {"row_count": 3}},
+                    **{ossie.ESRI: {"uri": "x.gdb/PIPE_SEGMENT"}, ossie.GEO: {"row_count": 3}},
                 )
             ]
         }
@@ -336,7 +336,7 @@ def test_an_overlay_dataset_declares_its_spatial_index(project: Path, tmp_path: 
     cells = {
         "name": "cells",
         "source": "survey.main.cells",
-        "fields": [{"name": "h3", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "h3"}]},
+        "fields": [{"name": "h3", "expression": {"sql": "h3"},
                     "datatype": "Integer"}],
         "spatial_index": {"type": "h3", "field": "h3", "resolution": 9},
     }  # fmt: skip
@@ -414,9 +414,9 @@ def _field(m, ds, name):
 
 def _set_geo(m, data):
     entry = next(
-        e for e in _field(m, "A", "k")["custom_extensions"] if e["vendor_name"] == ossie.GEO
+        e for e in _field(m, "A", "k")["nonportable_extensions"] if e["vendor_name"] == ossie.GEO
     )
-    entry["data"] = json.dumps(data)
+    entry["data"] = data
 
 
 def _rel(m, i):
@@ -459,11 +459,17 @@ def test_the_tiny_model_is_valid_and_round_trips() -> None:
     assert view == tiny()
 
 
+def test_a_model_of_another_ossie_version_is_refused() -> None:
+    """A 0.2 model keeps the view flags in ``custom_extensions``; reading it would show hidden fields."""
+    with pytest.raises(ValueError, match="0.2.0.dev0"):
+        ossie.model_to_layers(tiny_model() | {"version": "0.2.0.dev0"})
+
+
 def test_layers_json_leaves_out_a_valid_time_on_a_field_it_does_not_carry() -> None:
     # An overlay computed field (CAST(text AS DATE)) is in the model, not in Layers.json.
     model = tiny_model()
     t0 = next(f for f in _ds(model, "A")["fields"] if f["name"] == "t0")
-    ossie._set_ext(t0, ossie.ARCGIS, view=False)
+    ossie._set_ext(t0, ossie.ESRI, view=False)
     assert ossie.validate(model) == []
     assert "temporal" not in ossie.model_to_layers(model)["layers"][0]
 
@@ -525,7 +531,7 @@ def test_the_overlay_reaches_every_writer(project: Path, tmp_path: Path) -> None
     assert wells["valid_time"] == {"start": "spud_date", "end": "end_date"}
     assert owners["unique_keys"] == [["owner_code"]]
     spud_day = next(f for f in wells["fields"] if f["name"] == "spud_day")
-    assert ossie._ext(spud_day, ossie.ARCGIS) == {"view": False}
+    assert ossie._ext(spud_day, ossie.ESRI) == {"view": False}
     assert [r["name"] for r in model["relationships"]] == ["well_owner", "wells_near"]
     # computed fields stay out of the view
     assert (

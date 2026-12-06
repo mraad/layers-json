@@ -29,7 +29,7 @@ Read `README.md` for public usage and `scripts/README.md` for bulk-loader polici
 - `ossie.py` writes the Ossie model (`layers-ossie`) from `build_layers` (unpruned).
   One pipeline: `.aprx` -> model -> views. `layers-json` writes `model_to_layers(model)`,
   byte-identical to `catalog.Layers(pruned).dumps()` that `Layers.pyt` writes; `layers-okf` renders pages.
-  Model facts with no Layers.json slot are marked `ARCGIS {"view": false}`; what pruning
+  Model facts with no Layers.json slot are marked `ESRI {"view": false}`; what pruning
   drops (unsampled columns, layers with none) is also `"sampled": false`, and the OKF
   pages leave out exactly that (`okf_from_aprx.pages_view`), keeping key and authored fields.
   `overlay.py` owns the authored overlay and `suggest`; `okf_from_aprx.py` renders
