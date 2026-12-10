@@ -75,11 +75,19 @@ def export_layer(conn, item, temp, skip=frozenset()):
 
     # GPKG staging: GDAL's Parquet writer fails on coded-domain fields holding nulls.
     staged = Path(temp) / f"{item['table']}.gpkg"
-    args = ["ogr2ogr", "-q", "-f", "GPKG", str(staged), item["workspace"], item["dataset"]]
+    # OGR SQL drops field aliases, which GPKG needs unique per table (a GDB can give several
+    # fields the same alias); domains, types, FIDs and Z/M survive.
+    sql = f'SELECT * FROM "{item["dataset"].replace(chr(34), chr(34) * 2)}"'
+    sql += f" WHERE {where}" if where else ""
+    args = ["ogr2ogr", "-q", "-f", "GPKG", str(staged), item["workspace"], "-sql", sql]
     args += ["-nln", "t", "-preserve_fid", "-lco", f"FID={oid}", "-lco", "SPATIAL_INDEX=NO"]
     # layer_dim: reprojecting a compound CRS to 2D EPSG:4326 would otherwise drop Z.
-    args += ["-t_srs", "EPSG:4326", "-dim", "layer_dim"] if has_geometry else []
-    args += ["-where", where] if where else []
+    # CONVERT_TO_LINEAR: DuckDB spatial cannot read curves (true-arc MULTISURFACE polygons).
+    args += (
+        ["-t_srs", "EPSG:4326", "-dim", "layer_dim", "-nlt", "CONVERT_TO_LINEAR"]
+        if has_geometry
+        else []
+    )
     subprocess.run(args, check=True)
 
     read = f"ST_Read('{str(staged).replace(chr(39), chr(39) * 2)}', layer='t')"
