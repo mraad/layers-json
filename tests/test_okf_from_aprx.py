@@ -3,8 +3,8 @@
 The reading half is ``layers_from_aprx``'s and is covered there; what is new here
 is the *writing*, so these build ``Layer`` objects directly (no .aprx, no GDB, no
 GDAL), turn them into the Ossie model, and assert the bundle comes out conformant
-with OKF v0.2 §11: every concept parses as YAML frontmatter carrying a non-empty
-``type``, and ``index.md`` carries frontmatter only for ``okf_version``.
+with OKF v0.3 §11: every concept parses as YAML frontmatter carrying a non-empty
+``type``, and ``index.md`` carries ``okf_version`` plus any bundle metadata it had.
 """
 
 from __future__ import annotations
@@ -245,12 +245,18 @@ def test_a_returning_page_that_is_pruned_again_is_logged_again(tmp_path: Path, l
     ]
 
 
+def test_a_table_cell_holds_no_line_break() -> None:
+    # A sampled value with a bare CR broke the row and made --check always stale.
+    assert okf._cell("psi\r psi") == "psi  psi"
+    assert okf._cell("a\r\nb\nc|d") == "a b c\\|d"
+
+
 def test_index_lists_every_concept(tmp_path: Path, layers) -> None:
     okf.write_bundle(model_of(layers), tmp_path, aprx=APRX)
 
     meta, body = _split((tmp_path / "index.md").read_text(encoding="UTF-8"))
-    # §8/§12: the bundle-root index carries okf_version and nothing else.
-    assert meta == {"okf_version": okf.OKF_VERSION}
+    # §8.1: a fresh bundle-root index carries okf_version and nothing else.
+    assert meta == {"okf_version": "0.3"}
     assert "* [Deep Wells](datasets/Deep_Wells.md) - Offshore wellbores. One row per bore." in body
     assert "* [Tops](datasets/Tops.md) - Ossie dataset 'Tops', a table with 1 fields." in body
     assert "# Feature Layers" in body and "# Tables" in body
@@ -371,6 +377,42 @@ def test_trust_carries_forward_while_the_definition_is_unchanged(tmp_path: Path,
     log = (tmp_path / "log.md").read_text(encoding="UTF-8")
     assert log.index("## 2026-08-13") < log.index("## 2026-08-11")  # newest first (§9)
     assert "[Deep Wells](datasets/Deep_Wells.md) changed. Its verification was dropped." in log
+
+
+def test_a_rerun_keeps_bundle_metadata_and_keys_it_does_not_write(tmp_path: Path, layers) -> None:
+    """OKF v0.3 §8.1 and §4.1: regeneration MUST keep index.md frontmatter and unknown keys."""
+    gdb = tmp_path / "NorthSea.gdb"  # a real workspace, so --fresh-days writes stale_after
+    gdb.mkdir()
+    layers[0].uri = str(gdb / "Wellbores")
+    okf.write_bundle(model_of(layers), tmp_path, aprx=APRX, at=AT)
+    root, page = tmp_path / "index.md", tmp_path / "datasets/Deep_Wells.md"
+    root.write_text(
+        root.read_text(encoding="UTF-8").replace(
+            'okf_version: "0.3"\n', 'okf_version: "0.2"\ntitle: North Sea\nlicense: CC-BY-4.0\n'
+        ),
+        encoding="UTF-8",
+    )
+    owner = "x-acme-owner:\n  - team:subsurface"
+    page.write_text(
+        page.read_text(encoding="UTF-8").replace("sources:", f"{owner}\nsources:"),
+        encoding="UTF-8",
+    )
+
+    layers[0].summary = "Offshore wellbores, revised."  # a definition change keeps them too
+    later = AT + dt.timedelta(days=1)
+    okf.write_bundle(model_of(layers), tmp_path, aprx=APRX, at=later, fresh_days=30)
+    meta, _ = _split(root.read_text(encoding="UTF-8"))
+    assert meta == {"okf_version": "0.3", "title": "North Sea", "license": "CC-BY-4.0"}
+    assert owner in page.read_text(encoding="UTF-8")
+    head, _ = _split(page.read_text(encoding="UTF-8"))
+    assert head["x-acme-owner"] == ["team:subsurface"] and "stale_after" in head
+
+    # The kept keys keep their place: a rerun that changes nothing writes the same bytes.
+    files, changes, _ = okf.render(
+        model_of(layers), tmp_path, aprx=APRX, at=later + dt.timedelta(days=1), fresh_days=30
+    )
+    assert changes == []
+    assert all(path.read_text(encoding="utf-8") == text for path, text in files.items())
 
 
 def test_fresh_days_sets_stale_after_from_the_source(tmp_path: Path) -> None:

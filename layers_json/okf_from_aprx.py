@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Author an **OKF v0.2 knowledge bundle** from an ``.aprx`` + File GDB (or PostGIS).
+"""Author an **OKF v0.3 knowledge bundle** from an ``.aprx`` + File GDB (or PostGIS).
 
 Same reading as ``layers-json`` and the same model as ``layers-ossie``: the bundle
 carries ``NAME.ossie.json`` at its root as the normative file, and every page is a
@@ -11,7 +11,7 @@ so its ontology, rules and actions can join the same bundle::
 Output::
 
     <bundle-dir>/
-      index.md                    # okf_version: "0.2", one entry per dataset
+      index.md                    # okf_version: "0.3", one entry per dataset
       NAME.ossie.json             # the Apache Ossie semantic model
       datasets/<Table>.md         # type: Ossie Dataset
       log.md                      # OKF §9: what each run created, changed or dropped
@@ -20,7 +20,9 @@ Output::
 Trust (``verified``, ``status``, ``stale_after``) is the one thing a person edits in
 a page. Regeneration keeps it, and the page's ``generated``, only while the dataset's
 ``definition_sha256`` is unchanged (``status`` always), so a run that changes nothing
-writes the same bytes.
+writes the same bytes. Frontmatter keys this tool does not write (a person's or another
+producer's) are kept as written (OKF §4.1), and so is the bundle-root ``index.md``
+frontmatter, such as ``title`` and ``license`` (§8.1).
 
 Requires GDAL's Python bindings (the ``fgdb`` extra), same as ``layers-json``.
 """
@@ -50,8 +52,13 @@ from layers_json.layers_from_aprx import (
     write_or_check,
 )
 
-OKF_VERSION = "0.2"
+OKF_VERSION = "0.3"
 KEPT = ("verified", "status", "stale_after")  # what a person edits; carried across regeneration
+# The page keys this tool writes; any other key on a page is kept as written (OKF §4.1).
+OWNED = frozenset(
+    "type title description resource tags generated definition_sha256 source table_name"
+    " primary_key srid row_count valid_time sources".split()
+)
 SKILL = "references/skills/layers-json/SKILL.md"
 
 
@@ -160,11 +167,13 @@ def _cell(text: str) -> str:
     Backslash goes first: escaping it after the pipe would turn the ``\\|`` this
     just inserted back into an escaped backslash followed by a live cell break.
     Brackets are escaped for the link labels ``index()`` builds from layer names.
+    Every line break goes, ``\\r`` too: a data value such as ``"psi\\r psi"`` would
+    otherwise break the row, and ``--check`` reads it back as ``\\n`` and never matches.
     """
     out = str(text).replace("\\", "\\\\")
     for char in "|[]":
         out = out.replace(char, f"\\{char}")
-    return out.replace("\n", " ").strip()
+    return " ".join(out.splitlines()).strip()
 
 
 def _one_line(text: str, width: int = 300) -> str:
@@ -344,6 +353,8 @@ def concept(
         ("valid_time", ds.get("valid_time")),
         ("sources", sources),
     ]
+    written = {k for k, v in head if not isinstance(v, Raw)}
+    assert written <= OWNED.union(KEPT), "add the new key to OWNED"
     facts = [f"Ossie dataset over `{_cell(ds['source'])}`"]
     if ds.get("primary_key"):
         facts.append("primary key " + ", ".join(f"`{k}`" for k in ds["primary_key"]))
@@ -391,9 +402,11 @@ def concept(
     return "\n".join(body)
 
 
-def index(model: dict, stems: dict[str, str]) -> str:
-    """The bundle-root ``index.md`` — the only place frontmatter is allowed (OKF §12)."""
-    rows = [frontmatter([("okf_version", OKF_VERSION)]), ""]
+def index(model: dict, stems: dict[str, str], kept: dict[str, str] | None = None) -> str:
+    """The bundle-root ``index.md``; ``kept`` is its existing frontmatter, kept as written (§8.1)."""
+    head: list[tuple[str, object]] = [("okf_version", OKF_VERSION)]
+    head += [(k, Raw(v)) for k, v in (kept or {}).items() if k != "okf_version"]
+    rows = [frontmatter(head), ""]
     for heading, wanted in (("Feature Layers", True), ("Tables", False)):
         group = [ds for ds in model["datasets"] if bool(_geometry(ds)) is wanted]
         if not group:
@@ -587,7 +600,9 @@ def render(
         page.relative_to(out).as_posix(): read_head(page.read_text(encoding="utf-8"))
         for page in sorted((out / "datasets").glob("*.md"))
     }
-    files: dict[Path, str] = {out / "index.md": index(shown, stems)}
+    root = out / "index.md"
+    old_root = read_head(root.read_text(encoding="utf-8")) if root.is_file() else {}
+    files: dict[Path, str] = {root: index(shown, stems, old_root)}
     log = out / "log.md"
     existing = log.read_text(encoding="utf-8") if log.is_file() else ""
     changes: list[str] = []
@@ -608,6 +623,8 @@ def render(
             if mtime is not None:
                 when = dt.datetime.fromtimestamp(mtime, dt.timezone.utc)
                 kept.append(("stale_after", stamp(when + dt.timedelta(days=fresh_days))))
+        # After stale_after, so the next run, which keeps it via KEPT, writes the same order.
+        kept += [(k, Raw(v)) for k, v in old.items() if k not in OWNED and k not in KEPT]
         generated = (
             Raw(old["generated"])
             if same and "generated" in old
@@ -682,7 +699,7 @@ def write_bundle(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser("Author an OKF v0.2 knowledge bundle from an .aprx + File GDB.")
+    parser = build_parser("Author an OKF v0.3 knowledge bundle from an .aprx + File GDB.")
     ossie.add_model_arguments(parser)
     parser.add_argument(
         "--fresh-days",
