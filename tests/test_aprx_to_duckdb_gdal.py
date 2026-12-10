@@ -54,7 +54,12 @@ def project(tmp_path: Path) -> Path:
     wells.CreateField(status)
     wells.CreateField(ogr.FieldDefn("spud", ogr.OFTDateTime))
     wells.CreateField(ogr.FieldDefn("CREATED_USER", ogr.OFTString))  # skipped by default
-    wells.CreateField(ogr.FieldDefn("notes", ogr.OFTString))
+    notes = ogr.FieldDefn("notes", ogr.OFTString)
+    notes.SetAlternativeName("Label")  # same alias as remark: GPKG staging must not fail
+    wells.CreateField(notes)
+    remark = ogr.FieldDefn("remark", ogr.OFTString)
+    remark.SetAlternativeName("Label")
+    wells.CreateField(remark)
     for x, (code, spud) in enumerate([(1, (1990, 1, 2, 13)), (None, None), (2, None)]):
         f = ogr.Feature(wells.GetLayerDefn())
         if code is not None:
@@ -63,19 +68,32 @@ def project(tmp_path: Path) -> Path:
             f.SetField("spud", *spud, 0, 0, 0)
         f.SetGeometry(ogr.CreateGeometryFromWkt(f"POINT Z ({x * 1000} {x * 1000} {x + 5})"))
         wells.CreateFeature(f)
+    # A true-arc polygon: DuckDB spatial cannot read curves, so staging must linearize it.
+    parcels = ds.CreateLayer("Parcels", srs=sr, geom_type=ogr.wkbMultiPolygon)
+    f = ogr.Feature(parcels.GetLayerDefn())
+    f.SetGeometry(
+        ogr.CreateGeometryFromWkt(
+            "MULTISURFACE (CURVEPOLYGON (CIRCULARSTRING (0 0, 100 100, 200 0, 100 -100, 0 0)))"
+        )
+    )
+    parcels.CreateFeature(f)
     owners = ds.CreateLayer("Owners", geom_type=ogr.wkbNone)
     owners.CreateField(ogr.FieldDefn("owner", ogr.OFTString))
     f = ogr.Feature(owners.GetLayerDefn())
     f.SetField("owner", "ACME")
     owners.CreateFeature(f)
-    f = wells = owners = ds = None
+    f = wells = parcels = owners = ds = None
 
     aprx = tmp_path / "Survey.aprx"
     with zipfile.ZipFile(aprx, "w") as archive:
         map_doc = {
             "type": "CIMMap",
             "name": "Map",
-            "layers": ["CIMPATH=Map/Wells.json", "CIMPATH=Map/Active.json"],
+            "layers": [
+                "CIMPATH=Map/Wells.json",
+                "CIMPATH=Map/Active.json",
+                "CIMPATH=Map/Parcels.json",
+            ],
             "standaloneTables": ["CIMPATH=Map/Owners.json"],
         }
         archive.writestr("Map/Map.json", json.dumps(map_doc))
@@ -83,6 +101,7 @@ def project(tmp_path: Path) -> Path:
         # Same layer name as the first: the table gets a suffix, as layers-duckdb does.
         active = _cim("Wells", "Wellbores", where="status = 1")
         archive.writestr("Map/Active.json", json.dumps(active))
+        archive.writestr("Map/Parcels.json", json.dumps(_cim("Parcels", "Parcels")))
         archive.writestr("Map/Owners.json", json.dumps(_cim("Owners", "Owners", table=True)))
     return aprx
 
@@ -92,12 +111,14 @@ def test_exports_layers_with_queries_keys_indexes_and_facts(project: Path, capsy
 
     assert export.main([str(project), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["counts"] == {"tables": 3, "rows": 5}
+    assert report["counts"] == {"tables": 4, "rows": 6}
     with duckdb.connect(str(project.with_suffix(".duckdb")), read_only=True) as conn:
         conn.execute("LOAD spatial")
         rows = {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
-                for t in ("Wells", "Wells_2", "Owners")}  # fmt: skip
-        assert rows == {"Wells": 3, "Wells_2": 1, "Owners": 1}
+                for t in ("Wells", "Wells_2", "Parcels", "Owners")}  # fmt: skip
+        assert rows == {"Wells": 3, "Wells_2": 1, "Parcels": 1, "Owners": 1}
+        kind = conn.execute("SELECT ST_GeometryType(geometry) FROM Parcels").fetchone()[0]
+        assert kind in ("POLYGON", "MULTIPOLYGON")  # linearized, not a curve
         x, y, z, spud, status = conn.execute(
             "SELECT ST_X(geometry), ST_Y(geometry), ST_Z(geometry), spud, status "
             "FROM Wells WHERE objectid = 1"
@@ -114,17 +135,18 @@ def test_exports_layers_with_queries_keys_indexes_and_facts(project: Path, capsy
         )
         assert conn.execute("SELECT wkid FROM sp_ref").fetchall() == [(4326,)]
         indexes = {r[0] for r in conn.execute("SELECT index_name FROM duckdb_indexes()").fetchall()}
-        assert indexes == {"Wells_rtree", "Wells_2_rtree"}
+        assert indexes == {"Wells_rtree", "Wells_2_rtree", "Parcels_rtree"}
         keys = conn.execute(
             "SELECT table_name, constraint_column_names FROM duckdb_constraints() "
             "WHERE constraint_type = 'PRIMARY KEY' AND table_name != '_layer_facts' ORDER BY 1"
         ).fetchall()
         assert [(t, [c.casefold() for c in cols]) for t, cols in keys] == [
-            ("Owners", ["objectid"]), ("Wells", ["objectid"]), ("Wells_2", ["objectid"]),
+            ("Owners", ["objectid"]), ("Parcels", ["objectid"]), ("Wells", ["objectid"]),
+            ("Wells_2", ["objectid"]),
         ]  # fmt: skip
         meta = [json.loads(r[0]) for r in conn.execute("SELECT * FROM _export_layers").fetchall()]
-        assert [m["definition_query"] for m in meta] == ["", "status = 1", ""]
-        assert conn.execute("SELECT count(*) FROM _layer_facts").fetchone()[0] == 3
+        assert [m["definition_query"] for m in meta] == ["", "status = 1", "", ""]
+        assert conn.execute("SELECT count(*) FROM _layer_facts").fetchone()[0] == 4
     assert not list(project.parent.glob(".aprx-duckdb-*"))
 
 
