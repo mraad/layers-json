@@ -157,7 +157,7 @@ print(wells.sql_table)
 layers-okf /data/NorthSea/NorthSea.aprx --map Map -o ./knowledge [--ddb NorthSea.ddb] [--fresh-days 30]
 ```
 
-The same reader and catalog rules produce an OKF v0.2 bundle around the Ossie model
+The same reader and catalog rules produce an OKF v0.3 bundle around the Ossie model
 (below): `index.md`, `NAME.ossie.json` as the normative file, one `datasets/<Table>.md`
 page per dataset (schema, decoded domains, query hints, descriptions, CRS,
 relationships), `log.md`, and an agent skill under `references/skills/layers-json/`.
