@@ -186,8 +186,12 @@ def test_skill_names_the_ddb_and_a_read_only_command_to_query_it(tmp_path: Path,
     # safe mode after the setup: an allowlisted prefix cannot be extended into a shell or a file write
     assert (
         f"duckdb -init /dev/null -readonly '{ddb}' -cmd \"LOAD spatial; SET TimeZone = 'UTC'\""
-        ' -cmd ".safe_mode" -c "<SQL>"'
+        " -cmd \".safe_mode\" <<'SQL'\n    <SQL>\n    SQL\n"
     ) in body
+    # the shell expands $(...) inside -c "..." before safe mode can see it
+    assert '-c "<SQL>"' not in body
+    # the Query section must not tell agents to SET what safe mode rejects
+    assert "its query command already does" in body
 
 
 def test_a_dataset_name_that_is_not_an_identifier_cannot_name_a_file(tmp_path: Path) -> None:
