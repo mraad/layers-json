@@ -476,20 +476,20 @@ goes in the overlay; `layers-json suggest {aprx.name}` proposes entries with evi
 ## Query
 
 - A dataset's `source` is the `DATABASE.SCHEMA.table` to select from. For a DuckDB export,
-  `duckdb -readonly DATABASE.ddb` names its catalog after the file, so `source` works as is.
+  the catalog is named after the `.ddb` file, so `source` works as is.
 - Field `ai_context.instructions` are the query hints; `match` and `cast` say how a value
   compares (`upper`: uppercase the literal; `cast`: cast the literal to that SQL type).
 - A relationship with `from_columns` is an equality join (many-to-one). One with `spatial`
   or `temporal` is a predicate join (many-to-many): `within_distance` is in metres,
   `within_time` in seconds.
-- DuckDB installs `spatial` with the export but does not autoload it: run `LOAD spatial;`
-  before any `ST_*` function.
+- DuckDB installs `spatial` with the export but does not autoload it. A
+  `TIMESTAMP WITH TIME ZONE` date compares in the session's time zone, so a date filter is off
+  by a day unless it is UTC. If this skill names a database, its query command already does
+  both; anywhere else, run `LOAD spatial;` and `SET TimeZone = 'UTC';` first.
 - Geometry is stored in the field's `srid`; EPSG:4326 is longitude/latitude. Measure metres
   in a projected CRS, both sides transformed:
   `ST_Transform(geometry, 'EPSG:<srid>', 'EPSG:<metric>', always_xy := true)`. A spatial
   relationship's `ai_context` names the metric CRS.
-- A `TIMESTAMP WITH TIME ZONE` date compares in the session's time zone: run
-  `SET TimeZone = 'UTC';` first, or a date filter is off by a day.
 - `OSSIE_GEO.stats.value_counts` (in `describe`, or the model) is what the data holds. When
   it disagrees with `codes`, the codes are out of date: match the data.
 
@@ -504,8 +504,11 @@ def database(ddb: Path | None) -> str:
     """The skill's ``## Database`` section: where the ``--ddb`` export is and how to query it."""
     if ddb is None:
         return ""
+    # -readonly guards only the file: .shell, COPY TO and read_csv still run until .safe_mode.
+    # SQL goes in a quoted heredoc: the shell expands $(...) inside -c "..." before DuckDB runs.
     command = (
-        f"duckdb -readonly {shlex.quote(str(ddb))} -c \"LOAD spatial; SET TimeZone = 'UTC'; <SQL>\""
+        f"duckdb -init /dev/null -readonly {shlex.quote(str(ddb))}"
+        " -cmd \"LOAD spatial; SET TimeZone = 'UTC'\" -cmd \".safe_mode\" <<'SQL'\n    <SQL>\n    SQL"
     )
     return f"""
 ## Database
@@ -514,7 +517,10 @@ The datasets are tables in the DuckDB export `{ddb}`. Query it read-only; never 
 
     {command}
 
-Add `-csv` or `-json` before `-c` for machine-readable output.
+Keep this prefix exactly, so one permission rule can allow it. `.safe_mode` blocks shell
+commands, file access and `SET`: put no `SET` in the SQL. Pass the SQL only in the quoted
+heredoc, never in `-c "..."`: the shell expands `$(...)` and backticks inside double quotes
+before DuckDB starts. Add `-csv` or `-json` before `<<'SQL'` for machine-readable output.
 """
 
 
