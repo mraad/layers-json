@@ -183,7 +183,11 @@ def test_skill_names_the_ddb_and_a_read_only_command_to_query_it(tmp_path: Path,
 
     assert f"DuckDB export `{ddb}`" in body
     assert f"-o '{root.resolve()}' --check" in body
-    assert f"duckdb -readonly '{ddb}' -c \"LOAD spatial; SET TimeZone = 'UTC'; <SQL>\"" in body
+    # safe mode after the setup: an allowlisted prefix cannot be extended into a shell or a file write
+    assert (
+        f"duckdb -init /dev/null -readonly '{ddb}' -cmd \"LOAD spatial; SET TimeZone = 'UTC'\""
+        ' -cmd ".safe_mode" -c "<SQL>"'
+    ) in body
 
 
 def test_a_dataset_name_that_is_not_an_identifier_cannot_name_a_file(tmp_path: Path) -> None:

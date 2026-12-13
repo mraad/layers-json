@@ -476,7 +476,7 @@ goes in the overlay; `layers-json suggest {aprx.name}` proposes entries with evi
 ## Query
 
 - A dataset's `source` is the `DATABASE.SCHEMA.table` to select from. For a DuckDB export,
-  `duckdb -readonly DATABASE.ddb` names its catalog after the file, so `source` works as is.
+  the catalog is named after the `.ddb` file, so `source` works as is.
 - Field `ai_context.instructions` are the query hints; `match` and `cast` say how a value
   compares (`upper`: uppercase the literal; `cast`: cast the literal to that SQL type).
 - A relationship with `from_columns` is an equality join (many-to-one). One with `spatial`
@@ -504,8 +504,10 @@ def database(ddb: Path | None) -> str:
     """The skill's ``## Database`` section: where the ``--ddb`` export is and how to query it."""
     if ddb is None:
         return ""
+    # -readonly guards only the file: .shell, COPY TO and read_csv still run until .safe_mode
     command = (
-        f"duckdb -readonly {shlex.quote(str(ddb))} -c \"LOAD spatial; SET TimeZone = 'UTC'; <SQL>\""
+        f"duckdb -init /dev/null -readonly {shlex.quote(str(ddb))}"
+        ' -cmd "LOAD spatial; SET TimeZone = \'UTC\'" -cmd ".safe_mode" -c "<SQL>"'
     )
     return f"""
 ## Database
@@ -514,7 +516,9 @@ The datasets are tables in the DuckDB export `{ddb}`. Query it read-only; never 
 
     {command}
 
-Add `-csv` or `-json` before `-c` for machine-readable output.
+Keep this prefix exactly, so one permission rule can allow it. `.safe_mode` blocks shell
+commands, file access and `SET`: put no `SET` in the SQL. Add `-csv` or `-json` before `-c`
+for machine-readable output.
 """
 
 
